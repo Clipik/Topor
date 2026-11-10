@@ -3,7 +3,6 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
 
 permissions:
@@ -14,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The version number is the commit count, so the whole history is needed.
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,7 +23,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.9.0
-      - name: Tests and debug APK
+      - name: Tests and APK
         run: gradle :core:test :app:testDebugUnitTest :app:assembleDebug --console=plain
       - name: Test reports
         if: failure()
@@ -36,37 +38,29 @@ jobs:
           name: topor-debug
           path: app/build/outputs/apk/debug/*.apk
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
+  # Every push to main that passes the tests becomes a release; Obtainium on the phone picks it up.
+  # The APK is signed with the repository's key (app/debug.keystore), the same one every earlier
+  # build used, so it installs over the app and keeps its data.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+          fetch-depth: 0
+      - id: version
+        run: echo "name=0.1.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
         with:
-          gradle-version: 9.9.0
-      - name: Restore signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Secret KEYSTORE_BASE64 is not set — see README, section 'Выпуск версии'."
-            exit 1
-          fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/topor.jks"
-      - name: Signed release APK
-        env:
-          KEYSTORE_FILE: ${{ runner.temp }}/topor.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          VERSION_CODE: ${{ github.run_number }}
-        run: |
-          export VERSION_NAME="${GITHUB_REF_NAME#v}"
-          gradle :app:assembleRelease --console=plain
-          mv app/build/outputs/apk/release/app-release.apk "topor-${GITHUB_REF_NAME}.apk"
+          name: topor-debug
+          path: apk
+      - run: mv apk/*.apk "topor-${{ steps.version.outputs.name }}.apk"
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.version.outputs.name }}
+          name: Топор ${{ steps.version.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          body: ${{ github.event.head_commit.message }}
           files: topor-*.apk
+          make_latest: true

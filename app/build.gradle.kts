@@ -6,6 +6,14 @@ plugins {
 
 val releaseKeystore: String? = System.getenv("KEYSTORE_FILE")
 
+/**
+ * Every commit is a new version: the commit count grows by itself, is the same here and in CI,
+ * and Android only installs an update over the app when its version number is not lower.
+ */
+val commitCount: Int = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
 android {
     namespace = "app.topor"
     compileSdk = 37
@@ -14,8 +22,8 @@ android {
         applicationId = "app.topor"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "0.0.1-dev"
+        versionCode = commitCount
+        versionName = "0.1.$commitCount"
     }
 
     signingConfigs {

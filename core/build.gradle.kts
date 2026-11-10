@@ -8,6 +8,7 @@ kotlin { jvmToolchain(17) }
 dependencies {
     api(libs.serialization.json)
     api(libs.okhttp)
+    implementation(libs.anthropic)
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
 }

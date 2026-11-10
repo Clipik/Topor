@@ -38,6 +38,8 @@ data class Expense(
     val lifeMonths: Int? = null,
     val resolved: Boolean = true,
     val subItems: List<SubItem> = emptyList(),
+    /** A service life proposed after the fact (offline entry resolved later); applied only when the user agrees. */
+    val suggestedLife: Int? = null,
 )
 
 @Serializable

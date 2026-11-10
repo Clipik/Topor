@@ -80,4 +80,10 @@ class DictionaryTest {
         for (e in SEED) assertEquals(e.key, normalize(e.key))
         assertEquals(SEED.size, SEED.map { it.key }.toSet().size)
     }
+
+    @Test fun exactIgnoresFuzzyMatches() {
+        assertEquals("туктук", d.exact("Сонгтео")!!.item)
+        assertNull(d.exact("сонгтэо"))
+        assertNull(d.exact(""))
+    }
 }

@@ -16,7 +16,7 @@ class BackupTest {
                 title = "Big C", item = "big c", category = Category.GROCERIES,
                 subItems = listOf(SubItem("свёкла", 1.0, 40.0), SubItem("ручка шариковая", 1.0, 12.5)),
             ),
-            Expense(date = day, amount = 1826.0, currency = Currency.USD, rates = null, title = "ноутбук", item = "ноутбук", category = Category.TECH, lifeMonths = 60, resolved = false),
+            Expense(date = day, amount = 1826.0, currency = Currency.USD, rates = null, title = "ноутбук", item = "ноутбук", category = Category.TECH, lifeMonths = 60, resolved = false, suggestedLife = 48),
         ),
         topUps = listOf(TopUp(id = 1, date = day, amount = 3000.0, currency = Currency.USD, rates = r)),
         dictionary = listOf(DictEntry("сапборд", "сапборд", Category.FUN, 48)),

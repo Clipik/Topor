@@ -27,6 +27,9 @@ class Dictionary(entries: List<DictEntry>) {
 
     val items: List<String> = byKey.values.map { it.item }.distinct()
 
+    /** Exact key match only, no typo tolerance. */
+    fun exact(text: String): DictEntry? = byKey[normalize(text)]
+
     fun resolve(text: String): DictEntry? {
         val q = normalize(text)
         if (q.isEmpty()) return null

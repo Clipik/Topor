@@ -1,0 +1,128 @@
+package app.topor.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import app.topor.core.domain.Currency
+import app.topor.core.domain.Rates
+import app.topor.core.llm.LlmConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.security.KeyStore
+import java.time.LocalDate
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+private val Context.store by preferencesDataStore("settings")
+
+/** What the user typed into the LLM settings, complete or not. */
+data class LlmFields(val baseUrl: String = "", val apiKey: String = "", val model: String = "") {
+    /** A usable config only when all three fields are filled. */
+    val config: LlmConfig?
+        get() = if (baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank())
+            LlmConfig(baseUrl.trim(), apiKey.trim(), model.trim()) else null
+}
+
+class Settings(private val context: Context) {
+    private object K {
+        val currency = stringPreferencesKey("currency")
+        val usdRub = doublePreferencesKey("usd_rub")
+        val usdThb = doublePreferencesKey("usd_thb")
+        val ratesDate = stringPreferencesKey("rates_date")
+        val bannerDismissed = stringPreferencesKey("banner_dismissed")
+        val llmUrl = stringPreferencesKey("llm_url")
+        val llmModel = stringPreferencesKey("llm_model")
+        val llmKey = stringPreferencesKey("llm_key_enc")
+    }
+
+    private fun <T> read(block: (Preferences) -> T): Flow<T> = context.store.data.map(block).distinctUntilChanged()
+
+    val currency: Flow<Currency> = read { p ->
+        Currency.entries.firstOrNull { it.name == p[K.currency] } ?: Currency.THB
+    }
+
+    val rates: Flow<Rates?> = read { p ->
+        val rub = p[K.usdRub]
+        val thb = p[K.usdThb]
+        if (rub != null && thb != null) Rates(rub, thb).takeIf { it.valid } else null
+    }
+
+    val ratesDate: Flow<LocalDate?> = read { it[K.ratesDate].toDate() }
+    val bannerDismissed: Flow<LocalDate?> = read { it[K.bannerDismissed].toDate() }
+
+    val llmFields: Flow<LlmFields> = read { p ->
+        LlmFields(p[K.llmUrl].orEmpty(), p[K.llmKey]?.let(::decrypt).orEmpty(), p[K.llmModel].orEmpty())
+    }
+
+    val llm: Flow<LlmConfig?> = llmFields.map { it.config }
+
+    suspend fun setCurrency(c: Currency) {
+        context.store.edit { it[K.currency] = c.name }
+    }
+
+    suspend fun setRates(r: Rates, on: LocalDate) {
+        context.store.edit {
+            it[K.usdRub] = r.usdRub
+            it[K.usdThb] = r.usdThb
+            it[K.ratesDate] = on.toString()
+        }
+    }
+
+    suspend fun dismissBanner(on: LocalDate) {
+        context.store.edit { it[K.bannerDismissed] = on.toString() }
+    }
+
+    suspend fun setLlm(f: LlmFields) {
+        context.store.edit {
+            it[K.llmUrl] = f.baseUrl.trim()
+            it[K.llmModel] = f.model.trim()
+            if (f.apiKey.isBlank()) it.remove(K.llmKey) else it[K.llmKey] = encrypt(f.apiKey.trim())
+        }
+    }
+
+    private fun String?.toDate(): LocalDate? = this?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    // The API key is encrypted with an AES key that never leaves the Android Keystore.
+
+    private fun secretKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val spec = KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .build()
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(spec) }.generateKey()
+    }
+
+    private fun encrypt(plain: String): String {
+        val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, secretKey()) }
+        val out = cipher.iv + cipher.doFinal(plain.toByteArray())
+        return Base64.encodeToString(out, Base64.NO_WRAP)
+    }
+
+    /** Empty string if the key cannot be read (for example after restoring the app onto another device). */
+    private fun decrypt(stored: String): String = try {
+        val raw = Base64.decode(stored, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORM).apply {
+            init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, raw, 0, IV_SIZE))
+        }
+        String(cipher.doFinal(raw, IV_SIZE, raw.size - IV_SIZE))
+    } catch (e: Exception) {
+        ""
+    }
+
+    private companion object {
+        const val KEY_ALIAS = "topor_llm"
+        const val TRANSFORM = "AES/GCM/NoPadding"
+        const val IV_SIZE = 12
+    }
+}

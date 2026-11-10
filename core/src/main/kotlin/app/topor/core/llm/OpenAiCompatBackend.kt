@@ -19,7 +19,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Base64
 
 /** OpenRouter, OpenAI, Gemini and self-hosted servers: `POST /chat/completions`, `GET /models`. */
-internal class OpenAiCompatBackend(private val config: LlmConfig, private val http: OkHttpClient) : LlmBackend {
+internal class OpenAiCompatBackend(
+    private val config: LlmConfig,
+    private val http: OkHttpClient,
+    private val retryDelaysMs: List<Long>,
+) : LlmBackend {
 
     private fun url(path: String): HttpUrl? = (config.baseUrl.trim().trimEnd('/') + path).toHttpUrlOrNull()
 
@@ -42,6 +46,9 @@ internal class OpenAiCompatBackend(private val config: LlmConfig, private val ht
         // No temperature: reasoning models (GPT-5, o-series) reject any value but the default.
         val body = buildJsonObject {
             put("model", config.model)
+            // Gemini 3+ always thinks, and its default depth makes simple requests slow enough to time out.
+            // Only Gemini gets this: older OpenAI models and some servers reject the field.
+            if (config.provider == Provider.GEMINI) put("reasoning_effort", if (jpeg == null) "low" else "medium")
             putJsonArray("messages") { add(buildJsonObject { put("role", "user"); put("content", content) }) }
         }
         return call(
@@ -57,13 +64,50 @@ internal class OpenAiCompatBackend(private val config: LlmConfig, private val ht
         }
     }
 
-    private fun <T> call(request: Request, onBody: (String) -> LlmResult<T>): LlmResult<T> = try {
-        http.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) LlmResult.Fail("Ошибка API ${response.code}") else onBody(text)
+    /**
+     * Sends [request]; a busy service (429, 5xx) gets up to two more tries after [retryDelaysMs].
+     * A timeout is not retried: a model that took two minutes would only keep the user waiting.
+     */
+    private fun <T> call(request: Request, onBody: (String) -> LlmResult<T>): LlmResult<T> {
+        var attempt = 0
+        while (true) {
+            try {
+                http.newCall(request).execute().use { response ->
+                    val text = response.body?.string().orEmpty()
+                    if (response.isSuccessful) return onBody(text)
+                    val busy = response.code == 429 || response.code >= 500
+                    if (!busy || attempt >= retryDelaysMs.size) {
+                        return LlmResult.Fail(
+                            "Ошибка API ${response.code}" + (serviceMessage(text)?.let { ": $it" } ?: "") +
+                                if (busy) ". Сервис перегружен — попробуйте позже или другую модель" else "",
+                        )
+                    }
+                }
+            } catch (e: java.io.InterruptedIOException) {
+                return LlmResult.Fail("Сервис не ответил вовремя. Попробуйте ещё раз или выберите модель попроще")
+            } catch (e: Exception) {
+                return LlmResult.Fail("Нет связи с API: ${e.message ?: e.javaClass.simpleName}")
+            }
+            Thread.sleep(retryDelaysMs[attempt])
+            attempt++
         }
-    } catch (e: Exception) {
-        LlmResult.Fail("Нет связи с API: ${e.message ?: e.javaClass.simpleName}")
+    }
+
+    /** The service's own explanation: `{"error":{"message":…}}`, or Gemini's `[{"error":{…}}]`. */
+    private fun serviceMessage(body: String): String? {
+        val root = try {
+            Json.parseToJsonElement(body)
+        } catch (e: Exception) {
+            return null
+        }
+        val obj = (root as? JsonObject) ?: ((root as? JsonArray)?.firstOrNull() as? JsonObject) ?: return null
+        val error = obj["error"]
+        val message = when (error) {
+            is JsonObject -> (error["message"] as? JsonPrimitive)?.content
+            is JsonPrimitive -> error.content
+            else -> null
+        }
+        return message?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
     }
 
     /** `choices[0].message.content`, as a string or as a list of text parts. */

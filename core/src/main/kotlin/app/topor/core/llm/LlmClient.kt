@@ -29,7 +29,8 @@ sealed interface LlmResult<out T> {
 
 fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(90, TimeUnit.SECONDS)
+    // Thinking models reading a receipt photo can take a while; a name takes seconds.
+    .readTimeout(120, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
     .retryOnConnectionFailure(false)
     .build()
@@ -46,9 +47,14 @@ internal interface LlmBackend {
  * Blocking client for what the app asks a model: what a typed expense is, what a receipt photo says,
  * and which models the service offers. Never throws; every failure is an [LlmResult.Fail]. Call off the main thread.
  */
-class LlmClient(config: LlmConfig, http: OkHttpClient = defaultHttp()) {
+class LlmClient(
+    config: LlmConfig,
+    http: OkHttpClient = defaultHttp(),
+    /** Pauses before the 2nd and 3rd attempt when a service is busy (429 or 5xx). */
+    retryDelaysMs: List<Long> = listOf(1_000L, 3_000L),
+) {
     private val backend: LlmBackend =
-        if (config.provider == Provider.ANTHROPIC) AnthropicBackend(config) else OpenAiCompatBackend(config, http)
+        if (config.provider == Provider.ANTHROPIC) AnthropicBackend(config) else OpenAiCompatBackend(config, http, retryDelaysMs)
 
     fun classify(text: String, knownItems: List<String>): LlmResult<Classification> =
         when (val r = backend.ask(classifyPrompt(text, knownItems))) {

@@ -4,24 +4,24 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import app.topor.ui.ToporColors
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import app.topor.ui.AppNav
 import app.topor.ui.ToporTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            ToporTheme {
-                Box(Modifier.fillMaxSize().background(ToporColors.bg), contentAlignment = Alignment.Center) {
-                    Text("Топор", color = ToporColors.text)
-                }
+            ToporTheme { AppNav() }
+        }
+        // Each time the app comes to the foreground, quietly categorize what was entered offline.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                (application as App).resolver.run()
             }
         }
     }

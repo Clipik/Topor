@@ -10,6 +10,7 @@ import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Expense
 import app.topor.core.domain.Rates
+import app.topor.core.llm.Provider
 import app.topor.data.LlmFields
 import app.topor.data.Secrets
 import kotlinx.coroutines.flow.first
@@ -56,7 +57,7 @@ class ReceiptFlowTest {
         server = MockWebServer().also { it.start() }
         runBlocking {
             repo.settings.setRates(Rates(92.0, 34.5), LocalDate.now())
-            repo.settings.setLlm(LlmFields(server.url("/v1").toString(), "sk-test", "vision-model"))
+            repo.settings.setLlm(LlmFields(Provider.CUSTOM, server.url("/v1").toString(), "sk-test", "vision-model"))
         }
     }
 

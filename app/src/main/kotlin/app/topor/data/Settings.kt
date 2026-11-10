@@ -13,6 +13,8 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Rates
 import app.topor.core.llm.LlmConfig
+import app.topor.core.llm.Provider
+import app.topor.core.llm.recommendedModels
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -23,12 +25,45 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** What the user typed into the LLM settings, complete or not. */
-data class LlmFields(val baseUrl: String = "", val apiKey: String = "", val model: String = "") {
-    /** A usable config only when all three fields are filled. */
+/** What the user chose in the LLM settings, complete or not. */
+data class LlmFields(
+    val provider: Provider = Provider.OPENROUTER,
+    /** Only for [Provider.CUSTOM]; built-in services have their own address. */
+    val customUrl: String = "",
+    val apiKey: String = "",
+    val model: String = recommendedModels(provider).firstOrNull()?.id.orEmpty(),
+) {
+    private val hasAddress get() = provider != Provider.CUSTOM || customUrl.isNotBlank()
+
+    /** A usable config once there is a model, an address and (except on an own server) a key. */
     val config: LlmConfig?
-        get() = if (baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank())
-            LlmConfig(baseUrl.trim(), apiKey.trim(), model.trim()) else null
+        get() = if (hasAddress && model.isNotBlank() && (apiKey.isNotBlank() || provider == Provider.CUSTOM))
+            LlmConfig.forProvider(provider, apiKey, model, customUrl) else null
+
+    /** Enough to ask the service which models it has. */
+    val listConfig: LlmConfig?
+        get() = if (hasAddress && (apiKey.isNotBlank() || !provider.listNeedsKey))
+            LlmConfig.forProvider(provider, apiKey, model, customUrl) else null
+
+    /** Another service: its default model, and no key (keys are not shared between services). */
+    fun withProvider(p: Provider): LlmFields =
+        if (p == provider) this else LlmFields(provider = p, customUrl = if (p == Provider.CUSTOM) customUrl else "")
+}
+
+/**
+ * Reads stored LLM settings. Settings saved before services existed have only an address;
+ * a known address means that service, anything else is the user's own server.
+ */
+fun llmFieldsFrom(providerName: String?, url: String?, apiKey: String, model: String?): LlmFields {
+    val provider = providerName?.let { name -> Provider.entries.firstOrNull { it.name == name } }
+        ?: url?.takeIf { it.isNotBlank() }?.let(Provider::fromBaseUrl)
+        ?: Provider.OPENROUTER
+    return LlmFields(
+        provider = provider,
+        customUrl = if (provider == Provider.CUSTOM) url.orEmpty() else "",
+        apiKey = apiKey,
+        model = model?.takeIf { it.isNotBlank() } ?: recommendedModels(provider).firstOrNull()?.id.orEmpty(),
+    )
 }
 
 class Settings(context: Context, private val secrets: Secrets = KeystoreSecrets()) {
@@ -41,6 +76,7 @@ class Settings(context: Context, private val secrets: Secrets = KeystoreSecrets(
         val usdThb = doublePreferencesKey("usd_thb")
         val ratesDate = stringPreferencesKey("rates_date")
         val bannerDismissed = stringPreferencesKey("banner_dismissed")
+        val llmProvider = stringPreferencesKey("llm_provider")
         val llmUrl = stringPreferencesKey("llm_url")
         val llmModel = stringPreferencesKey("llm_model")
         val llmKey = stringPreferencesKey("llm_key_enc")
@@ -62,7 +98,7 @@ class Settings(context: Context, private val secrets: Secrets = KeystoreSecrets(
     val bannerDismissed: Flow<LocalDate?> = read { it[K.bannerDismissed].toDate() }
 
     val llmFields: Flow<LlmFields> = read { p ->
-        LlmFields(p[K.llmUrl].orEmpty(), p[K.llmKey]?.let(secrets::decrypt).orEmpty(), p[K.llmModel].orEmpty())
+        llmFieldsFrom(p[K.llmProvider], p[K.llmUrl], p[K.llmKey]?.let(secrets::decrypt).orEmpty(), p[K.llmModel])
     }
 
     val llm: Flow<LlmConfig?> = llmFields.map { it.config }
@@ -85,7 +121,8 @@ class Settings(context: Context, private val secrets: Secrets = KeystoreSecrets(
 
     suspend fun setLlm(f: LlmFields) {
         store.edit {
-            it[K.llmUrl] = f.baseUrl.trim()
+            it[K.llmProvider] = f.provider.name
+            it[K.llmUrl] = f.customUrl.trim()
             it[K.llmModel] = f.model.trim()
             if (f.apiKey.isBlank()) it.remove(K.llmKey) else it[K.llmKey] = secrets.encrypt(f.apiKey.trim())
         }

@@ -188,13 +188,17 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                 )
             }
 
-            SectionTitle("Распознавание (LLM)")
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field(llm.baseUrl, { llm = llm.copy(baseUrl = it.trim()); llmStatus = null }, label = "Адрес API", placeholder = "https://openrouter.ai/api/v1", keyboardType = KeyboardType.Uri)
-                Field(llm.apiKey, { llm = llm.copy(apiKey = it.trim()); llmStatus = null }, label = "Ключ", placeholder = "sk-…", secret = true)
-                Field(llm.model, { llm = llm.copy(model = it.trim()); llmStatus = null }, label = "Модель (с поддержкой картинок — для чеков)", placeholder = "название модели", keyboardType = KeyboardType.Uri)
+            SectionTitle("Распознавание трат и чеков")
+            Text(
+                "Нужно, чтобы понимать незнакомые слова и читать фото чеков. Без этого работает встроенный словарь, а чеки ждут в очереди.",
+                color = ToporColors.textDim,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
+            )
+            LlmSection(llm) { llm = it; llmStatus = null }
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    llmStatus ?: "Без этих настроек приложение работает по встроенному словарю, а чеки ждут в очереди. Ключ хранится на телефоне в зашифрованном виде.",
+                    llmStatus ?: "Ключ хранится на телефоне в зашифрованном виде и в резервную копию не попадает.",
                     color = ToporColors.textDim,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -218,7 +222,7 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                                 repo.settings.setLlm(llm)
                                 val result = withContext(Dispatchers.IO) { LlmClient(config).classify("кофе", emptyList()) }
                                 llmStatus = when (result) {
-                                    is LlmResult.Ok -> "Работает: «кофе» → ${result.value.category.title}"
+                                    is LlmResult.Ok -> "Работает и сохранено: «кофе» → ${result.value.category.title}"
                                     is LlmResult.Fail -> result.reason
                                 }
                             }

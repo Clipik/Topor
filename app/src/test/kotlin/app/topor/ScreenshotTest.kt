@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +20,8 @@ import app.topor.core.domain.Expense
 import app.topor.core.domain.Rates
 import app.topor.core.domain.SubItem
 import app.topor.core.domain.TopUp
+import app.topor.core.llm.Provider
+import app.topor.data.LlmFields
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -56,6 +59,7 @@ class ScreenshotTest {
         val today = LocalDate.now()
         runBlocking {
             repo.settings.setRates(r, today)
+            repo.settings.setLlm(LlmFields(Provider.ANTHROPIC))
             repo.addTopUp(TopUp(date = today.minusDays(20), amount = 60_000.0, currency = Currency.THB, rates = r))
             for (i in 0..20) {
                 repo.addExpense(Expense(date = today.minusDays(i.toLong()), amount = 15.0, currency = Currency.THB, rates = r, title = "сонгтео", item = "туктук", category = Category.TRANSPORT))
@@ -105,5 +109,16 @@ class ScreenshotTest {
         open("Настройки")
         rule.waitUntil(10_000) { shown("Осталось") }
         shot("8-settings")
+
+        rule.onNodeWithText("Распознавание трат и чеков").performScrollTo()
+        rule.onNodeWithText("Проверить").performScrollTo()
+        shot("9-llm-settings")
+        // Claude without a key: the picker shows the recommended models and calls no service.
+        rule.onNodeWithText("Claude Opus 5.5").performClick()
+        rule.waitUntil(10_000) { shown("Введите ключ") }
+        rule.waitForIdle()
+        java.io.File("build/screens/10-model-picker.png").outputStream().use {
+            rule.onNode(androidx.compose.ui.test.isDialog()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 }

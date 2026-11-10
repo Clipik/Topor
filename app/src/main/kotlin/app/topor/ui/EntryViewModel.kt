@@ -135,7 +135,7 @@ class EntryViewModel(app: Application) : AndroidViewModel(app) {
             }
             reset()
             added.value = id
-            onSaved()
+            withContext(Dispatchers.Main) { onSaved() }
             if (!resolved) resolver.run()
         }
     }

@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -293,7 +295,8 @@ fun <T> PickerDialog(title: String, options: List<T>, label: (T) -> String, sele
         containerColor = ToporColors.surface,
         title = { Text(title, color = ToporColors.text, fontSize = 18.sp) },
         text = {
-            Column {
+            // Long lists (categories) must scroll on small screens.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (o in options) {
                     Text(
                         label(o),

@@ -40,7 +40,9 @@ import app.topor.core.domain.Expense
 import app.topor.core.domain.normalize
 import app.topor.core.domain.parseAmount
 import app.topor.data.repo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -145,7 +147,7 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
                         if (reclassified && e.subItems.isEmpty()) {
                             repo.learn(DictEntry(normalize(name), updated.item, category, life))
                         }
-                        onBack()
+                        withContext(Dispatchers.Main) { onBack() }
                     }
                 },
             )
@@ -185,7 +187,7 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
             title = "Удалить трату?",
             text = "${e.title} · ${money(e.amount, e.currency)}",
             confirm = "Удалить",
-            onConfirm = { confirmDelete = false; scope.launch { repo.deleteExpense(e.id); onBack() } },
+            onConfirm = { confirmDelete = false; scope.launch { repo.deleteExpense(e.id); withContext(Dispatchers.Main) { onBack() } } },
             onDismiss = { confirmDelete = false },
         )
     }

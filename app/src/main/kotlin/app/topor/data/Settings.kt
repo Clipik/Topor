@@ -8,7 +8,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.preferencesDataStoreFile
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Rates
 import app.topor.core.llm.LlmConfig
@@ -22,8 +23,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-private val Context.store by preferencesDataStore("settings")
-
 /** What the user typed into the LLM settings, complete or not. */
 data class LlmFields(val baseUrl: String = "", val apiKey: String = "", val model: String = "") {
     /** A usable config only when all three fields are filled. */
@@ -32,7 +31,10 @@ data class LlmFields(val baseUrl: String = "", val apiKey: String = "", val mode
             LlmConfig(baseUrl.trim(), apiKey.trim(), model.trim()) else null
 }
 
-class Settings(private val context: Context) {
+class Settings(context: Context) {
+    /** Owned by the single [Repository]; DataStore allows one instance per file. */
+    private val store = PreferenceDataStoreFactory.create { context.applicationContext.preferencesDataStoreFile("settings") }
+
     private object K {
         val currency = stringPreferencesKey("currency")
         val usdRub = doublePreferencesKey("usd_rub")
@@ -44,7 +46,7 @@ class Settings(private val context: Context) {
         val llmKey = stringPreferencesKey("llm_key_enc")
     }
 
-    private fun <T> read(block: (Preferences) -> T): Flow<T> = context.store.data.map(block).distinctUntilChanged()
+    private fun <T> read(block: (Preferences) -> T): Flow<T> = store.data.map(block).distinctUntilChanged()
 
     val currency: Flow<Currency> = read { p ->
         Currency.entries.firstOrNull { it.name == p[K.currency] } ?: Currency.THB
@@ -66,11 +68,11 @@ class Settings(private val context: Context) {
     val llm: Flow<LlmConfig?> = llmFields.map { it.config }
 
     suspend fun setCurrency(c: Currency) {
-        context.store.edit { it[K.currency] = c.name }
+        store.edit { it[K.currency] = c.name }
     }
 
     suspend fun setRates(r: Rates, on: LocalDate) {
-        context.store.edit {
+        store.edit {
             it[K.usdRub] = r.usdRub
             it[K.usdThb] = r.usdThb
             it[K.ratesDate] = on.toString()
@@ -78,11 +80,11 @@ class Settings(private val context: Context) {
     }
 
     suspend fun dismissBanner(on: LocalDate) {
-        context.store.edit { it[K.bannerDismissed] = on.toString() }
+        store.edit { it[K.bannerDismissed] = on.toString() }
     }
 
     suspend fun setLlm(f: LlmFields) {
-        context.store.edit {
+        store.edit {
             it[K.llmUrl] = f.baseUrl.trim()
             it[K.llmModel] = f.model.trim()
             if (f.apiKey.isBlank()) it.remove(K.llmKey) else it[K.llmKey] = encrypt(f.apiKey.trim())

@@ -142,7 +142,7 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                         scope.launch {
                             repo.settings.setRates(r, LocalDate.now())
                             ratesSaved = true
-                            if (needRates) onBack()
+                            if (needRates) withContext(Dispatchers.Main) { onBack() }
                         }
                     },
                 )

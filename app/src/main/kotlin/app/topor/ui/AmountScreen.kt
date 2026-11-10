@@ -110,7 +110,8 @@ fun AmountScreen(
     }
 
     fun goNext() {
-        if (!vm.canGoNext) return
+        // Settings are read from disk a moment after launch; do not guess before they are known.
+        if (!vm.canGoNext || !ratesLoaded) return
         focus.clearFocus()
         if (rates == null) onOpen(Routes.SETTINGS_NEED_RATES) else onNext()
     }

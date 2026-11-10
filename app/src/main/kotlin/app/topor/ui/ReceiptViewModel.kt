@@ -133,7 +133,7 @@ class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
             val expense = draft.toExpense(repo.settings.rates.first()) ?: return@launch
             repo.addExpense(expense)
             repo.removeReceipt(id)
-            onDone()
+            withContext(Dispatchers.Main) { onDone() }
         }
     }
 
@@ -141,7 +141,7 @@ class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
         val id = receiptId ?: return
         viewModelScope.launch {
             repo.removeReceipt(id)
-            onDone()
+            withContext(Dispatchers.Main) { onDone() }
         }
     }
 }

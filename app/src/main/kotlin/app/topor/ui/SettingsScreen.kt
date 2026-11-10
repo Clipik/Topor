@@ -14,7 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -107,6 +113,7 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
     var topUpCurrency by remember(currency) { mutableStateOf(currency) }
     val left = balance(topUps, expenses, currency)
     val topUpAmount = parseAmount(topUpText)
+    var editBalance by remember { mutableStateOf(false) }
 
     // ----- llm -----
     var llm by remember { mutableStateOf(LlmFields()) }
@@ -186,12 +193,17 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
             }
 
             SectionTitle("Запас денег")
-            Text(
-                left?.let { "Осталось ${money(it, currency)}" } ?: "Запас не задан",
-                color = ToporColors.text,
-                fontSize = 22.sp,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    left?.let { "Осталось ${money(it, currency)}" } ?: "Запас не задан",
+                    color = ToporColors.text,
+                    fontSize = 22.sp,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+                if (left != null) {
+                    CircleButton(Icons.Edit, onClick = { editBalance = true }, size = 44.dp, description = "Исправить запас")
+                }
+            }
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field(
                     topUpText,
@@ -284,6 +296,18 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
         }
     }
 
+    if (editBalance && left != null) {
+        BalanceDialog(
+            current = left,
+            currency = currency,
+            onSave = { target ->
+                editBalance = false
+                scope.launch { repo.correctBalance(target, currency) }
+            },
+            onDismiss = { editBalance = false },
+        )
+    }
+
     toRestore?.let { backup ->
         ConfirmDialog(
             title = "Заменить все данные?",
@@ -303,6 +327,43 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
             onDismiss = { toRestore = null },
         )
     }
+}
+
+/** Type how much money there really is; the difference is kept as a correction. */
+@Composable
+private fun BalanceDialog(current: Double, currency: Currency, onSave: (Double) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(if (current > 0) plain(Math.round(current * 100) / 100.0) else "0") }
+    // Zero is a real answer here ("nothing left"), unlike in the amount fields.
+    val target = parseAmount(text) ?: text.replace(',', '.').toDoubleOrNull()?.takeIf { it == 0.0 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ToporColors.surface,
+        title = { Text("Сколько денег сейчас", color = ToporColors.text, fontSize = 18.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field(
+                    text,
+                    { text = amountInput(it) },
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Decimal,
+                    trailing = { Icon(Icons.currency(currency), currency.sign, tint = ToporColors.accent, modifier = Modifier.size(22.dp)) },
+                )
+                Text("Траты не меняются: разница запишется как поправка запаса.", color = ToporColors.textDim, fontSize = 13.sp)
+            }
+        },
+        confirmButton = {
+            Text(
+                "Сохранить",
+                color = if (target != null) ToporColors.accent else ToporColors.textDim,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = target != null) { target?.let(onSave) }.padding(12.dp),
+            )
+        },
+        dismissButton = {
+            Text("Отмена", color = ToporColors.textDim, fontSize = 16.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDismiss).padding(12.dp))
+        },
+    )
 }
 
 /** Reads at most [limit] bytes (InputStream.readNBytes needs API 33). */

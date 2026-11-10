@@ -3,12 +3,15 @@ package app.topor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -132,6 +135,21 @@ class ScreensTest {
         rule.onNodeWithText("Позже").performClick()
         rule.waitUntil(10_000) { !shown("Обновить курс от") }
         assertEquals(today, runBlocking { repo.settings.bannerDismissed.first() })
+    }
+
+    @Test fun balanceIsCorrectedWithThePencil() {
+        open("Настройки")
+        // 35 000 − 10×350 − 52,5 = 31 447,5
+        rule.waitUntil(10_000) { shown("Осталось 31 447,50") }
+        rule.onNodeWithContentDescription("Исправить запас").performClick()
+        rule.waitUntil(10_000) { shown("Сколько денег сейчас") }
+        rule.onNode(hasSetTextAction() and hasText("31447,5")).performTextReplacement("30000")
+        rule.onNode(hasText("Сохранить") and hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(10_000) { shown("Осталось 30 000") }
+        val topUps = runBlocking { repo.topUps.first() }
+        assertEquals(2, topUps.size)
+        assertEquals(-1447.5, topUps.last().amount, 1e-9)
+        assertEquals(11, runBlocking { repo.expenses.first() }.size)
     }
 
     @Test fun backupRestoreReplacesEverything() = runBlocking {

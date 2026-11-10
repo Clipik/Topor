@@ -15,6 +15,7 @@ import app.topor.core.domain.Recurring
 import app.topor.core.domain.SEED
 import app.topor.core.domain.SubItem
 import app.topor.core.domain.TopUp
+import app.topor.core.domain.balance
 import app.topor.core.domain.categoryOf
 import app.topor.core.domain.normalize
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.LocalDate
+import kotlin.math.abs
 
 data class PendingReceipt(val id: Long, val path: String, val failed: Boolean)
 
@@ -90,6 +92,17 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
 
     suspend fun addTopUp(t: TopUp) {
         db.topUps().insert(t.copy(id = 0).toRow())
+    }
+
+    /**
+     * Sets the money left to [target] by recording the difference as a top-up (negative when there is less),
+     * so mistyped top-ups are fixed without touching expenses. Does nothing before a budget exists.
+     */
+    suspend fun correctBalance(target: Double, c: Currency, today: LocalDate = LocalDate.now()) {
+        val left = balance(topUps.first(), expenses.first(), c) ?: return
+        val diff = target - left
+        if (abs(diff) < 0.005) return
+        db.topUps().insert(TopUp(date = today, amount = diff, currency = c, rates = settings.rates.first()).toRow())
     }
 
     suspend fun learn(entry: DictEntry) {

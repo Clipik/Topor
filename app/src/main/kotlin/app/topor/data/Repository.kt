@@ -28,9 +28,9 @@ import java.time.LocalDate
 data class PendingReceipt(val id: Long, val path: String, val failed: Boolean)
 
 /** The only door between the screens and stored data. */
-class Repository(private val context: Context) {
+class Repository(private val context: Context, secrets: Secrets = KeystoreSecrets()) {
     private val db = Room.databaseBuilder(context, Db::class.java, "topor.db").build()
-    val settings = Settings(context)
+    val settings = Settings(context, secrets)
 
     val expenses: Flow<List<Expense>> = db.expenses().all().map { rows -> rows.map { it.toDomain() } }
     val topUps: Flow<List<TopUp>> = db.topUps().all().map { rows -> rows.map { it.toDomain() } }

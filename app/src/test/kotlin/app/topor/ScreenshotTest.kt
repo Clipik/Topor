@@ -89,7 +89,7 @@ class ScreenshotTest {
         shot("5-repeat-sheet")
         rule.onNodeWithText("Частые").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("обед").performClick()
+        rule.onNodeWithText("кофе").performClick()
         rule.waitUntil(10_000) { !shown("Частые") }
 
         open("История")

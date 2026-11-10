@@ -31,7 +31,7 @@ data class LlmFields(val baseUrl: String = "", val apiKey: String = "", val mode
             LlmConfig(baseUrl.trim(), apiKey.trim(), model.trim()) else null
 }
 
-class Settings(context: Context) {
+class Settings(context: Context, private val secrets: Secrets = KeystoreSecrets()) {
     /** Owned by the single [Repository]; DataStore allows one instance per file. */
     private val store = PreferenceDataStoreFactory.create { context.applicationContext.preferencesDataStoreFile("settings") }
 
@@ -62,7 +62,7 @@ class Settings(context: Context) {
     val bannerDismissed: Flow<LocalDate?> = read { it[K.bannerDismissed].toDate() }
 
     val llmFields: Flow<LlmFields> = read { p ->
-        LlmFields(p[K.llmUrl].orEmpty(), p[K.llmKey]?.let(::decrypt).orEmpty(), p[K.llmModel].orEmpty())
+        LlmFields(p[K.llmUrl].orEmpty(), p[K.llmKey]?.let(secrets::decrypt).orEmpty(), p[K.llmModel].orEmpty())
     }
 
     val llm: Flow<LlmConfig?> = llmFields.map { it.config }
@@ -87,14 +87,23 @@ class Settings(context: Context) {
         store.edit {
             it[K.llmUrl] = f.baseUrl.trim()
             it[K.llmModel] = f.model.trim()
-            if (f.apiKey.isBlank()) it.remove(K.llmKey) else it[K.llmKey] = encrypt(f.apiKey.trim())
+            if (f.apiKey.isBlank()) it.remove(K.llmKey) else it[K.llmKey] = secrets.encrypt(f.apiKey.trim())
         }
     }
 
     private fun String?.toDate(): LocalDate? = this?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+}
 
-    // The API key is encrypted with an AES key that never leaves the Android Keystore.
+/** How the API key is protected at rest. */
+interface Secrets {
+    fun encrypt(plain: String): String
 
+    /** Empty string when the stored value cannot be read. */
+    fun decrypt(stored: String): String
+}
+
+/** AES-GCM with a key that never leaves the Android Keystore. */
+class KeystoreSecrets : Secrets {
     private fun secretKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
@@ -105,14 +114,14 @@ class Settings(context: Context) {
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(spec) }.generateKey()
     }
 
-    private fun encrypt(plain: String): String {
+    override fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, secretKey()) }
         val out = cipher.iv + cipher.doFinal(plain.toByteArray())
         return Base64.encodeToString(out, Base64.NO_WRAP)
     }
 
-    /** Empty string if the key cannot be read (for example after restoring the app onto another device). */
-    private fun decrypt(stored: String): String = try {
+    /** Fails soft, for example after the app data was moved to another device. */
+    override fun decrypt(stored: String): String = try {
         val raw = Base64.decode(stored, Base64.NO_WRAP)
         val cipher = Cipher.getInstance(TRANSFORM).apply {
             init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, raw, 0, IV_SIZE))

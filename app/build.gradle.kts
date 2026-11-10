@@ -54,7 +54,11 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             // The app keeps one database and one settings file per process, so every test class gets its own JVM.
-            all { it.forkEvery = 1 }
+            all {
+                it.forkEvery = 1
+                // Lets tests render real pixels (see ScreenshotTest).
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            }
         }
     }
 }
@@ -81,6 +85,7 @@ dependencies {
     testImplementation(libs.test.ext.junit)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.okhttp.mockwebserver)
     debugImplementation(platform(libs.compose.bom))
     debugImplementation(libs.compose.ui.test.manifest)
 }

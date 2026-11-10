@@ -195,6 +195,7 @@ fun Field(
     onImeAction: (() -> Unit)? = null,
     secret: Boolean = false,
     fontSize: Int = 17,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier) {
@@ -210,6 +211,7 @@ fun Field(
                 .heightIn(min = 52.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (leading != null) leading()
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -236,6 +238,20 @@ fun Field(
             )
             if (trailing != null) trailing()
         }
+    }
+}
+
+/** The currency of an amount as a Lucide-style icon; a tap switches to the next currency. */
+@Composable
+fun CurrencyToggle(currency: Currency, onClick: () -> Unit, modifier: Modifier = Modifier, boxSize: Dp = 44.dp, iconSize: Dp = 22.dp) {
+    Box(
+        modifier
+            .size(boxSize)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.currency(currency), "Валюта ${currency.sign}", tint = ToporColors.accent, modifier = Modifier.size(iconSize))
     }
 }
 

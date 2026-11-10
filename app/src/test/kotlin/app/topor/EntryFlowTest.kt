@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,11 +52,14 @@ class FirstExpenseTest : EntryFlow() {
         rule.onNodeWithContentDescription("Далее").performClick()
 
         // No rates yet: the app sends us to set them first.
-        rule.waitUntil(10_000) { shown("Сохранить курс") }
+        rule.waitUntil(10_000) { shown("1 $ в рублях") }
         val fields = rule.onAllNodes(hasSetTextAction())
         fields[0].performTextInput("100")
         fields[1].performTextInput("35")
-        rule.onNodeWithText("Сохранить курс").performScrollTo().performClick()
+        // Saved by itself a moment after typing, with a green check in the fields.
+        rule.waitUntil(10_000) { shown("Продолжить") }
+        rule.onAllNodesWithContentDescription("Сохранено")[0].assertExists()
+        rule.onNodeWithText("Продолжить").performScrollTo().performClick()
 
         // Back on the amount screen with the number kept.
         rule.waitUntil(10_000) { shownByDescription("Далее") && shown("15") }

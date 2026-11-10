@@ -15,6 +15,8 @@ data class Backup(
     val dictionary: List<DictEntry>,
     val rates: Rates?,
     @Serializable(with = LocalDateSerializer::class) val ratesDate: LocalDate?,
+    /** Absent in copies made before recurring payments existed. */
+    val recurring: List<Recurring> = emptyList(),
 )
 
 private val backupJson = Json {

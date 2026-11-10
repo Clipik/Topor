@@ -2,26 +2,32 @@ package app.topor.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -40,10 +46,14 @@ import app.topor.core.llm.LlmResult
 import app.topor.data.LlmFields
 import app.topor.data.repo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+
+/** Pause after the last keystroke before typed rates are saved. */
+private const val RATES_AUTOSAVE_MS = 1000L
 
 /** Largest backup file the app will try to read. */
 private const val MAX_IMPORT_BYTES = 20 * 1024 * 1024
@@ -64,11 +74,33 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
     // ----- rates -----
     var rub by remember { mutableStateOf("") }
     var thb by remember { mutableStateOf("") }
+    // Only what the user typed is saved, never the values just loaded from disk.
+    var ratesEdited by remember { mutableStateOf(false) }
     var ratesSaved by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         repo.settings.rates.first()?.let { rub = plain(it.usdRub); thb = plain(it.usdThb) }
     }
-    val newRates = parseAmount(rub)?.let { r -> parseAmount(thb)?.let { t -> Rates(r, t) } }?.takeIf { it.valid }
+    // Saved by itself a second after the last keystroke; typing again restarts the wait.
+    LaunchedEffect(rub, thb, ratesEdited) {
+        if (!ratesEdited) return@LaunchedEffect
+        ratesSaved = false
+        val r = parseAmount(rub)?.let { a -> parseAmount(thb)?.let { b -> Rates(a, b) } }?.takeIf { it.valid } ?: return@LaunchedEffect
+        delay(RATES_AUTOSAVE_MS)
+        repo.settings.setRates(r, LocalDate.now())
+        ratesSaved = true
+    }
+    // Leaving the screen inside that second must not lose what was typed.
+    val unsavedRates by rememberUpdatedState(
+        if (ratesEdited && !ratesSaved) parseAmount(rub)?.let { a -> parseAmount(thb)?.let { b -> Rates(a, b) } }?.takeIf { it.valid } else null,
+    )
+    DisposableEffect(Unit) {
+        onDispose { unsavedRates?.let { r -> repo.background.launch { repo.settings.setRates(r, LocalDate.now()) } } }
+    }
+    val savedMark: @Composable () -> Unit = {
+        AnimatedVisibility(ratesSaved, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+            Icon(Icons.Check, "Сохранено", tint = ToporColors.ok, modifier = Modifier.padding(end = 10.dp).size(20.dp))
+        }
+    }
 
     // ----- budget -----
     var topUpText by remember { mutableStateOf("") }
@@ -122,30 +154,35 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
 
             SectionTitle("Курс валют")
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field(rub, { rub = amountInput(it); ratesSaved = false }, label = "1 $ в рублях", placeholder = "0", keyboardType = KeyboardType.Decimal)
-                Field(thb, { thb = amountInput(it); ratesSaved = false }, label = "1 $ в батах", placeholder = "0", keyboardType = KeyboardType.Decimal)
+                Field(
+                    rub,
+                    { rub = amountInput(it); ratesEdited = true },
+                    label = "1 $ в рублях",
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Decimal,
+                    leading = savedMark,
+                )
+                Field(
+                    thb,
+                    { thb = amountInput(it); ratesEdited = true },
+                    label = "1 $ в батах",
+                    placeholder = "0",
+                    keyboardType = KeyboardType.Decimal,
+                    leading = savedMark,
+                )
                 Text(
                     when {
-                        ratesSaved -> "Курс сохранён"
-                        ratesDate != null -> "Обновлён ${ratesDate?.numeric()}"
-                        else -> "Курс вводится вручную; приложение напомнит обновить его через неделю"
+                        ratesDate != null -> "Обновлён ${ratesDate?.numeric()} · сохраняется сам"
+                        else -> "Курс вводится вручную и сохраняется сам; приложение напомнит обновить его через неделю"
                     },
                     color = ToporColors.textDim,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                PrimaryButton(
-                    "Сохранить курс",
-                    enabled = newRates != null,
-                    onClick = {
-                        val r = newRates ?: return@PrimaryButton
-                        scope.launch {
-                            repo.settings.setRates(r, LocalDate.now())
-                            ratesSaved = true
-                            if (needRates) withContext(Dispatchers.Main) { onBack() }
-                        }
-                    },
-                )
+                // Sent here to set rates before the first expense: one tap back once they are in.
+                if (needRates && ratesSaved) {
+                    PrimaryButton("Продолжить", onClick = onBack)
+                }
             }
 
             SectionTitle("Запас денег")
@@ -162,14 +199,7 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                     label = if (topUps.isEmpty()) "Сколько денег есть сейчас" else "Пополнить на",
                     placeholder = "0",
                     keyboardType = KeyboardType.Decimal,
-                    trailing = {
-                        Text(
-                            topUpCurrency.sign,
-                            color = ToporColors.accent,
-                            fontSize = 20.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { topUpCurrency = topUpCurrency.next() }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
-                    },
+                    trailing = { CurrencyToggle(topUpCurrency, onClick = { topUpCurrency = topUpCurrency.next() }) },
                 )
                 if (rates == null) {
                     Text("Чтобы задать запас, сначала сохраните курс", color = ToporColors.textDim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))

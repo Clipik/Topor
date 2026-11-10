@@ -70,14 +70,7 @@ fun ReceiptScreen(id: Long, onBack: () -> Unit, onSettings: () -> Unit) {
                         { v -> vm.edit { it.copy(total = amountInput(v)) } },
                         label = "Итог",
                         keyboardType = KeyboardType.Decimal,
-                        trailing = {
-                            Text(
-                                d.currency.sign,
-                                color = ToporColors.accent,
-                                fontSize = 20.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { vm.edit { it.copy(currency = it.currency.next()) } }.padding(horizontal = 14.dp, vertical = 10.dp),
-                            )
-                        },
+                        trailing = { CurrencyToggle(d.currency, onClick = { vm.edit { it.copy(currency = it.currency.next()) } }) },
                     )
                     Choice("Категория", d.category.title) { pickCategory = true }
                     Text("Дата: ${d.date.numeric()}", color = ToporColors.textDim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))

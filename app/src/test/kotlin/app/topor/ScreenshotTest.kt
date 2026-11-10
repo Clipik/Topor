@@ -17,7 +17,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Expense
+import app.topor.core.domain.Period
 import app.topor.core.domain.Rates
+import app.topor.core.domain.Recurring
 import app.topor.core.domain.SubItem
 import app.topor.core.domain.TopUp
 import app.topor.core.llm.Provider
@@ -58,9 +60,11 @@ class ScreenshotTest {
         val r = Rates(92.0, 34.5)
         val today = LocalDate.now()
         runBlocking {
-            repo.settings.setRates(r, today)
+            repo.settings.setRates(r, today.minusDays(8))
+            repo.saveRecurring(Recurring(title = "Аренда", amount = 12_000.0, currency = Currency.THB, category = Category.HOUSING, period = Period.MONTH, start = today.minusDays(5)))
+            repo.saveRecurring(Recurring(title = "Spotify", amount = 3.0, currency = Currency.USD, category = Category.FUN, period = Period.MONTH, start = today.plusDays(9)))
             repo.settings.setLlm(LlmFields(Provider.ANTHROPIC))
-            repo.addTopUp(TopUp(date = today.minusDays(20), amount = 60_000.0, currency = Currency.THB, rates = r))
+            repo.addTopUp(TopUp(date = today.minusDays(20), amount = 90_000.0, currency = Currency.THB, rates = r))
             for (i in 0..20) {
                 repo.addExpense(Expense(date = today.minusDays(i.toLong()), amount = 15.0, currency = Currency.THB, rates = r, title = "сонгтео", item = "туктук", category = Category.TRANSPORT))
                 repo.addExpense(Expense(date = today.minusDays(i.toLong()), amount = (180 + (i * 37) % 240).toDouble(), currency = Currency.THB, rates = r, title = "обед", item = "обед", category = Category.FOOD_OUT))
@@ -106,9 +110,23 @@ class ScreenshotTest {
         shot("7-chart")
         rule.onNodeWithContentDescription("Назад").performClick()
 
+        open("Постоянные траты")
+        rule.waitUntil(10_000) { shown("Spotify") }
+        shot("7b-recurring")
+        rule.onNodeWithText("Аренда").performClick()
+        rule.waitUntil(10_000) { shown("Следующий платёж") }
+        shot("7c-recurring-edit")
+        rule.onNodeWithContentDescription("Назад").performClick()
+        rule.waitUntil(10_000) { shown("Spotify") }
+        rule.onNodeWithContentDescription("Назад").performClick()
+
         open("Настройки")
         rule.waitUntil(10_000) { shown("Осталось") }
         shot("8-settings")
+        rule.onAllNodes(hasSetTextAction())[1].performTextInput("5")
+        rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Сохранено")).fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(1000)
+        shot("8b-rates-saved")
 
         rule.onNodeWithText("Распознавание трат и чеков").performScrollTo()
         rule.onNodeWithText("Проверить").performScrollTo()

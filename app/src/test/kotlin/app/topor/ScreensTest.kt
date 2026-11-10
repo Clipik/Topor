@@ -1,12 +1,15 @@
 package app.topor
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.topor.core.domain.Category
@@ -35,6 +38,7 @@ class ScreensTest {
     private val r = Rates(100.0, 35.0)
     private val today: LocalDate = LocalDate.now()
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    private fun shownDescription(text: String) = rule.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
 
     @Before fun seed() = runBlocking {
         repo.settings.setRates(r, today)
@@ -94,6 +98,40 @@ class ScreensTest {
         for (section in listOf("Курс валют", "Запас денег", "Распознавание трат и чеков", "Резервная копия")) {
             rule.onNodeWithText(section).performScrollTo().assertIsDisplayed()
         }
+    }
+
+    @Test fun recurringPaymentIsAddedAndWrittenDownOnItsDay() {
+        open("Постоянные траты")
+        rule.waitUntil(10_000) { shown("Аренда, подписки") }
+        rule.onNodeWithText("Добавить").performClick()
+        rule.waitUntil(10_000) { shown("Новый платёж") }
+        val fields = rule.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput("Аренда")
+        fields[1].performTextInput("12000")
+        rule.onNodeWithText("Сохранить").performClick()
+
+        // Back on the list, and today's payment is already an expense.
+        rule.waitUntil(10_000) { shown("каждый месяц · следующий") }
+        val rent = runBlocking { repo.expenses.first() }.single { it.title == "Аренда" }
+        assertEquals(12_000.0, rent.amount, 1e-9)
+        assertEquals(Category.HOUSING, rent.category)
+        assertEquals(today, rent.date)
+        assertEquals(1, rent.lifeMonths)
+        assertEquals(today.plusMonths(1), runBlocking { repo.recurring.first() }.single().next)
+
+        // Opening the main screen again must not write it twice.
+        rule.onNodeWithContentDescription("Назад").performClick()
+        rule.waitUntil(10_000) { shown("Хватит") || shownDescription("Меню") }
+        runBlocking { repo.postDueRecurring(today) }
+        assertEquals(1, runBlocking { repo.expenses.first() }.count { it.title == "Аренда" })
+    }
+
+    @Test fun staleRatesOfferUpdateAndLater() {
+        runBlocking { repo.settings.setRates(r, today.minusDays(8)) }
+        rule.waitUntil(10_000) { shown("Обновить курс от") }
+        rule.onNodeWithText("Позже").performClick()
+        rule.waitUntil(10_000) { !shown("Обновить курс от") }
+        assertEquals(today, runBlocking { repo.settings.bannerDismissed.first() })
     }
 
     @Test fun backupRestoreReplacesEverything() = runBlocking {

@@ -58,6 +58,9 @@ import java.time.temporal.ChronoUnit
 /** How old manual rates may get before the app asks to refresh them. */
 const val RATES_STALE_DAYS = 7L
 
+/** After "Позже" the app stays quiet about old rates this long. */
+const val RATES_SNOOZE_DAYS = 10L
+
 /** The main screen: one number, three round buttons. */
 @Composable
 fun AmountScreen(
@@ -118,7 +121,10 @@ fun AmountScreen(
 
     val today = LocalDate.now()
     val ratesStale = ratesDate?.let { ChronoUnit.DAYS.between(it, today) >= RATES_STALE_DAYS } ?: false
-    val recentlyDismissed = dismissed?.let { ChronoUnit.DAYS.between(it, today) < RATES_STALE_DAYS } ?: false
+    val recentlyDismissed = dismissed?.let { ChronoUnit.DAYS.between(it, today) < RATES_SNOOZE_DAYS } ?: false
+
+    // Rent, subscriptions and the like are written down on their day while the app is in use.
+    LaunchedEffect(Unit) { repo.postDueRecurring(today) }
 
     Column(
         Modifier
@@ -131,7 +137,7 @@ fun AmountScreen(
             Box {
                 CircleButton(Icons.More, onClick = { menuOpen = true }, size = 52.dp, description = "Меню")
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = ToporColors.surfaceHigh) {
-                    for ((label, route) in listOf("История" to Routes.HISTORY, "График" to Routes.CHART, "Настройки" to Routes.SETTINGS)) {
+                    for ((label, route) in listOf("История" to Routes.HISTORY, "График" to Routes.CHART, "Постоянные траты" to Routes.RECURRING, "Настройки" to Routes.SETTINGS)) {
                         DropdownMenuItem(
                             text = { Text(label, color = ToporColors.text, fontSize = 16.sp) },
                             onClick = { menuOpen = false; onOpen(route) },
@@ -168,16 +174,13 @@ fun AmountScreen(
                     }
                 },
             )
-            Box(
-                Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ToporColors.surfaceHigh)
-                    .clickable { vm.cycleCurrency() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(currency.sign, color = ToporColors.accent, fontSize = 32.sp)
-            }
+            CurrencyToggle(
+                currency,
+                onClick = { vm.cycleCurrency() },
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(ToporColors.surfaceHigh),
+                boxSize = 72.dp,
+                iconSize = 34.dp,
+            )
         }
 
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,12 +193,8 @@ fun AmountScreen(
             if (ratesLoaded && rates == null) {
                 Notice("Задайте курс валют", action = "Настроить", onAction = { onOpen(Routes.SETTINGS) })
             } else if (ratesStale && !recentlyDismissed) {
-                Notice(
-                    "Курс от ${ratesDate?.shortNumeric()}",
-                    action = "Обновить",
-                    onAction = { onOpen(Routes.SETTINGS) },
-                    onDismiss = { scope.launch { repo.settings.dismissBanner(today) } },
-                )
+                PrimaryButton("Обновить курс от ${ratesDate?.shortNumeric()}", onClick = { onOpen(Routes.SETTINGS) })
+                PrimaryButton("Позже", accent = false, onClick = { scope.launch { repo.settings.dismissBanner(today) } })
             }
             if (pending.isNotEmpty()) {
                 Notice("Чеков в очереди: ${pending.size}", action = "Открыть", onAction = { onReceipt(pending.first().id) })

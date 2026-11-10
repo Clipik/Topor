@@ -9,16 +9,22 @@ import app.topor.core.domain.Currency
 import app.topor.core.domain.DictEntry
 import app.topor.core.domain.Dictionary
 import app.topor.core.domain.Expense
+import app.topor.core.domain.Period
 import app.topor.core.domain.Rates
+import app.topor.core.domain.Recurring
 import app.topor.core.domain.SEED
 import app.topor.core.domain.SubItem
 import app.topor.core.domain.TopUp
 import app.topor.core.domain.categoryOf
 import app.topor.core.domain.normalize
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -29,14 +35,47 @@ data class PendingReceipt(val id: Long, val path: String, val failed: Boolean)
 
 /** The only door between the screens and stored data. */
 class Repository(private val context: Context, secrets: Secrets = KeystoreSecrets()) {
-    private val db = Room.databaseBuilder(context, Db::class.java, "topor.db").build()
+    private val db = Room.databaseBuilder(context, Db::class.java, "topor.db").addMigrations(MIGRATION_1_2).build()
     val settings = Settings(context, secrets)
+
+    /** For writes that must finish even after the screen that started them is gone. */
+    val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Two screens may ask to post due payments at once; each payment must be written only once. */
+    private val posting = Mutex()
 
     val expenses: Flow<List<Expense>> = db.expenses().all().map { rows -> rows.map { it.toDomain() } }
     val topUps: Flow<List<TopUp>> = db.topUps().all().map { rows -> rows.map { it.toDomain() } }
 
     /** Seed vocabulary plus everything learned; learned entries win. */
     val dictionary: Flow<Dictionary> = db.aliases().all().map { rows -> Dictionary(SEED + rows.map { it.toDomain() }) }
+
+    val recurring: Flow<List<Recurring>> = db.recurring().all().map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun recurring(id: Long): Recurring? = db.recurring().byId(id)?.toDomain()
+
+    /** Saves a new or changed payment and writes down anything already due. */
+    suspend fun saveRecurring(r: Recurring) {
+        if (r.id == 0L) db.recurring().insert(r.toRow()) else db.recurring().update(r.toRow())
+        postDueRecurring(LocalDate.now())
+    }
+
+    /** Expenses already written down for it stay in the history. */
+    suspend fun deleteRecurring(id: Long) = db.recurring().delete(id)
+
+    /** Turns every payment due by [today] into an expense, at today's rates. */
+    suspend fun postDueRecurring(today: LocalDate) = posting.withLock {
+        val rates = settings.rates.first()
+        db.withTransaction {
+            for (row in db.recurring().all().first()) {
+                val r = row.toDomain()
+                val due = r.due(today)
+                if (due.isEmpty()) continue
+                db.expenses().insertAll(due.map { r.expenseOn(it, rates).toRow() })
+                db.recurring().update(row.copy(posted = r.posted + due.size))
+            }
+        }
+    }
 
     val pendingReceipts: Flow<List<PendingReceipt>> =
         db.pendingReceipts().all().map { rows -> rows.map { PendingReceipt(it.id, it.path, it.failed) } }
@@ -81,6 +120,7 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
         dictionary = db.aliases().all().first().map { it.toDomain() },
         rates = settings.rates.first(),
         ratesDate = settings.ratesDate.first(),
+        recurring = recurring.first(),
     )
 
     /** Replaces everything with the backup, all or nothing. */
@@ -89,9 +129,11 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
             db.expenses().clear()
             db.topUps().clear()
             db.aliases().clear()
+            db.recurring().clear()
             db.expenses().insertAll(b.expenses.map { it.toRow() })
             db.topUps().insertAll(b.topUps.map { it.toRow() })
             db.aliases().upsertAll(b.dictionary.map { it.toRow() })
+            db.recurring().insertAll(b.recurring.map { it.toRow() })
         }
         val rates = b.rates
         if (rates != null && rates.valid) settings.setRates(rates, b.ratesDate ?: LocalDate.now())
@@ -144,6 +186,19 @@ private fun Expense.toRow() = ExpenseRow(
 private fun TopUpRow.toDomain() = TopUp(id, date(date), amount, currency(currency), rates(usdRub, usdThb))
 
 private fun TopUp.toRow() = TopUpRow(id, date.toString(), amount, currency.name, rates?.usdRub, rates?.usdThb)
+
+private fun RecurringRow.toDomain() = Recurring(
+    id = id,
+    title = title,
+    amount = amount,
+    currency = currency(currency),
+    category = categoryOf(category),
+    period = Period.entries.firstOrNull { it.name == period } ?: Period.MONTH,
+    start = date(start),
+    posted = posted,
+)
+
+private fun Recurring.toRow() = RecurringRow(id, title, amount, currency.name, category.name, period.name, start.toString(), posted)
 
 private fun AliasRow.toDomain() = DictEntry(key, item, categoryOf(category), lifeMonths)
 

@@ -48,7 +48,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** Change, or delete, one expense. The rate snapshot taken at entry is kept as it was. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
     val repo = LocalContext.current.repo
@@ -94,14 +93,7 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
                 onValueChange = { amount = amountInput(it) },
                 label = "Сумма",
                 keyboardType = KeyboardType.Decimal,
-                trailing = {
-                    Text(
-                        currency.sign,
-                        color = ToporColors.accent,
-                        fontSize = 20.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { currency = currency.next() }.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                },
+                trailing = { CurrencyToggle(currency, onClick = { currency = currency.next() }) },
             )
             Field(value = title, onValueChange = { title = it.take(80) }, label = "На что")
             Choice("Категория", category.title) { pickCategory = true }
@@ -161,26 +153,7 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
         PickerDialog("Срок службы", (LIFE_CHOICES + life).distinct(), ::lifeChoiceLabel, life, { life = it; pickLife = false }, { pickLife = false })
     }
     if (pickDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pickDate = false },
-            confirmButton = {
-                Text(
-                    "Готово",
-                    color = ToporColors.accent,
-                    fontSize = 16.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            state.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                            pickDate = false
-                        }
-                        .padding(16.dp),
-                )
-            },
-        ) {
-            DatePicker(state = state)
-        }
+        DatePickDialog(date, onPick = { date = it; pickDate = false }, onDismiss = { pickDate = false })
     }
     if (confirmDelete && e != null) {
         ConfirmDialog(
@@ -190,6 +163,32 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
             onConfirm = { confirmDelete = false; scope.launch { repo.deleteExpense(e.id); withContext(Dispatchers.Main) { onBack() } } },
             onDismiss = { confirmDelete = false },
         )
+    }
+}
+
+/** A calendar; [onPick] gets the chosen day. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickDialog(date: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val state = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            Text(
+                "Готово",
+                color = ToporColors.accent,
+                fontSize = 16.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        val millis = state.selectedDateMillis
+                        if (millis == null) onDismiss() else onPick(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+                    }
+                    .padding(16.dp),
+            )
+        },
+    ) {
+        DatePicker(state = state)
     }
 }
 

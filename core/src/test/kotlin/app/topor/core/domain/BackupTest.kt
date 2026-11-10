@@ -22,7 +22,14 @@ class BackupTest {
         dictionary = listOf(DictEntry("сапборд", "сапборд", Category.FUN, 48)),
         rates = r,
         ratesDate = day,
+        recurring = listOf(Recurring(id = 3, title = "Аренда", amount = 12_000.0, currency = Currency.THB, category = Category.HOUSING, period = Period.MONTH, start = day, posted = 2)),
     )
+
+    @Test fun copiesWithoutRecurringPaymentsStillOpen() {
+        val json = encodeBackup(sample.copy(recurring = emptyList())).replace(Regex(""",\s*"recurring": \[\s*]"""), "")
+        assertNull(Regex("recurring").find(json))
+        assertEquals(sample.copy(recurring = emptyList()), decodeBackup(json))
+    }
 
     @Test fun roundTripKeepsEverything() {
         assertEquals(sample, decodeBackup(encodeBackup(sample)))

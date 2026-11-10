@@ -13,6 +13,9 @@ object ToporColors {
     val text = Color(0xFFF2F2F2)
     val textDim = Color(0xFF8E8E93)
     val accent = Color(0xFFFF9F0A)
+
+    /** Only for "done" marks, such as a saved field. */
+    val ok = Color(0xFF30D158)
 }
 
 private val scheme = darkColorScheme(

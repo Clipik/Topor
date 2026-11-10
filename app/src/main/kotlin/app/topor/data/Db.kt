@@ -9,6 +9,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "expense")
@@ -45,6 +47,20 @@ data class TopUpRow(
     val currency: String,
     val usdRub: Double?,
     val usdThb: Double?,
+)
+
+@Entity(tableName = "recurring")
+data class RecurringRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val amount: Double,
+    val currency: String,
+    val category: String,
+    val period: String,
+    /** Date of the first payment. */
+    val start: String,
+    /** How many payments have already been written down as expenses. */
+    val posted: Int,
 )
 
 @Entity(tableName = "pending_receipt")
@@ -126,9 +142,33 @@ interface PendingReceiptDao {
     suspend fun delete(id: Long)
 }
 
+@Dao
+interface RecurringDao {
+    @Query("SELECT * FROM recurring ORDER BY id")
+    fun all(): Flow<List<RecurringRow>>
+
+    @Query("SELECT * FROM recurring WHERE id = :id")
+    suspend fun byId(id: Long): RecurringRow?
+
+    @Insert
+    suspend fun insert(row: RecurringRow): Long
+
+    @Insert
+    suspend fun insertAll(rows: List<RecurringRow>)
+
+    @Update
+    suspend fun update(row: RecurringRow)
+
+    @Query("DELETE FROM recurring WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM recurring")
+    suspend fun clear()
+}
+
 @Database(
-    entities = [ExpenseRow::class, AliasRow::class, TopUpRow::class, PendingReceiptRow::class],
-    version = 1,
+    entities = [ExpenseRow::class, AliasRow::class, TopUpRow::class, PendingReceiptRow::class, RecurringRow::class],
+    version = 2,
     exportSchema = false,
 )
 abstract class Db : RoomDatabase() {
@@ -136,4 +176,16 @@ abstract class Db : RoomDatabase() {
     abstract fun aliases(): AliasDao
     abstract fun topUps(): TopUpDao
     abstract fun pendingReceipts(): PendingReceiptDao
+    abstract fun recurring(): RecurringDao
+}
+
+/** Version 2 adds recurring payments; nothing else changes. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `recurring` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, " +
+                "`amount` REAL NOT NULL, `currency` TEXT NOT NULL, `category` TEXT NOT NULL, `period` TEXT NOT NULL, " +
+                "`start` TEXT NOT NULL, `posted` INTEGER NOT NULL)",
+        )
+    }
 }

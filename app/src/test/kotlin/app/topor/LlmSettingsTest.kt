@@ -68,7 +68,6 @@ class LlmSettingsTest {
         rule.onNodeWithText("qwen-vl").performClick()
         rule.waitUntil(10_000) { !shown("Моделей: 2") }
 
-        // Exact match: "Сохранить курс" is a different button.
         rule.onNodeWithText("Сохранить").performScrollTo().performClick()
         rule.waitUntil(10_000) { shown("Сохранено") }
 

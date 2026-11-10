@@ -94,7 +94,8 @@ class ReceiptFlowTest {
     }
 
     @Test fun failedRecognitionKeepsThePhotoInTheQueue() {
-        server.enqueue(MockResponse().setResponseCode(500))
+        // A busy service is tried three times before the app gives up.
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(500)) }
         val id = runBlocking { repo.enqueueReceipt(byteArrayOf(1, 2, 3)) }
 
         rule.waitUntil(10_000) { shown("Чеков в очереди: 1") }

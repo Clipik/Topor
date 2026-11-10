@@ -23,7 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -222,25 +226,54 @@ fun AmountScreen(
     }
 
     if (cameraChoice) {
-        PickerDialog(
-            title = "Чек",
-            options = listOf("Снять", "Из галереи"),
-            label = { it },
-            selected = null,
-            onPick = { choice ->
+        ReceiptSourceDialog(
+            onCamera = {
                 cameraChoice = false
-                if (choice == "Снять") {
-                    val uri = newShotUri(context)
-                    shotUri = uri
-                    runCatching { takePhoto.launch(uri) }.onFailure { photoError = true }
-                } else {
-                    runCatching {
-                        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }.onFailure { photoError = true }
-                }
+                val uri = newShotUri(context)
+                shotUri = uri
+                runCatching { takePhoto.launch(uri) }.onFailure { photoError = true }
+            },
+            onGallery = {
+                cameraChoice = false
+                runCatching {
+                    pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }.onFailure { photoError = true }
             },
             onDismiss = { cameraChoice = false },
         )
+    }
+}
+
+/** "Чек": two big tiles side by side, camera and gallery. */
+@Composable
+private fun ReceiptSourceDialog(onCamera: () -> Unit, onGallery: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ToporColors.surface,
+        title = { Text("Чек", color = ToporColors.text, fontSize = 18.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+        text = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SourceTile(Icons.Camera, "Камера", onCamera, Modifier.weight(1f))
+                SourceTile(Icons.Gallery, "Галерея", onGallery, Modifier.weight(1f))
+            }
+        },
+        confirmButton = {},
+    )
+}
+
+@Composable
+private fun SourceTile(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(ToporColors.surfaceHigh)
+            .clickable(onClick = onClick)
+            .padding(vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, null, tint = ToporColors.text, modifier = Modifier.size(36.dp))
+        Text(label, color = ToporColors.text, fontSize = 16.sp)
     }
 }
 

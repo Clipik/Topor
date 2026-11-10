@@ -139,4 +139,13 @@ class ScreenshotTest {
             rule.onNode(androidx.compose.ui.test.isDialog()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
+
+    @Test fun renderReceiptSource() {
+        rule.onNodeWithContentDescription("Загрузить чек").performClick()
+        rule.waitUntil(10_000) { shown("Галерея") }
+        rule.waitForIdle()
+        java.io.File("build/screens/4b-receipt-source.png").outputStream().use {
+            rule.onNode(androidx.compose.ui.test.isDialog()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
 }

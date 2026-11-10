@@ -55,6 +55,14 @@ object Icons {
         circle(12f, 13f, 3f),
     )
 
+    /** lucide image */
+    val Gallery = icon(
+        "image",
+        "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+        circle(9f, 9f, 2f),
+        "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21",
+    )
+
     /** lucide trash-2 */
     val Delete = icon(
         "trash-2",

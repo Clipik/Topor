@@ -78,7 +78,7 @@ class ReceiptFlowTest {
         assertTrue(server.takeRequest().body.readUtf8().contains("data:image/jpeg;base64,AQID"))
 
         rule.onNodeWithText("Сохранить").performClick()
-        rule.waitUntil(10_000) { expenses().size == 1 }
+        rule.waitUntil(10_000) { shown("Чеков в очереди").not() && expenses().size == 1 }
 
         val e = expenses().single()
         assertEquals("Big C", e.title)
@@ -88,7 +88,8 @@ class ReceiptFlowTest {
         assertEquals(listOf("свёкла 1 кг", "ручка шариковая"), e.subItems.map { it.name })
         assertEquals(Rates(92.0, 34.5), e.rates)
         // The photo leaves the queue once the expense is saved.
-        rule.waitUntil(10_000) { runBlocking { repo.pendingReceipt(id) } == null && !shown("Чеков в очереди") }
+        // shown() goes first: it is what lets the device run the queued save; runBlocking alone would starve it.
+        rule.waitUntil(10_000) { !shown("Чеков в очереди") && runBlocking { repo.pendingReceipt(id) } == null }
     }
 
     @Test fun failedRecognitionKeepsThePhotoInTheQueue() {

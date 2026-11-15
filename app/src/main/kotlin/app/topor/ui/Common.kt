@@ -149,6 +149,7 @@ fun Notice(
     action: String? = null,
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
+    dismissDescription: String = "Скрыть",
 ) {
     Row(
         modifier
@@ -166,7 +167,7 @@ fun Notice(
         }
         if (onDismiss != null) {
             Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                Icon(Icons.Close, "Скрыть", tint = ToporColors.textDim, modifier = Modifier.size(18.dp))
+                Icon(Icons.Close, dismissDescription, tint = ToporColors.textDim, modifier = Modifier.size(18.dp))
             }
         }
     }

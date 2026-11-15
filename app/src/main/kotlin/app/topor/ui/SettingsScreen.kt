@@ -283,6 +283,9 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                 )
             }
 
+            SectionTitle("Траты из банков")
+            BankSettingsSection()
+
             SectionTitle("Резервная копия")
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -70,6 +70,39 @@ class BankParseTest {
         ).forEach { assertEquals(it, BankParse.NotSpend, parseBankMessage(Bank.SBER, it, t)) }
     }
 
+    @Test fun digitsBeforeTheAmountAreNotGluedOn() {
+        assertEquals(500.0, spend(Bank.SBER, "Покупка 16.11 500р PYATEROCHKA").amount, 0.001)
+        assertEquals(500.0, spend(Bank.SBER, "Оплата 14:05 500р MAGNIT").amount, 0.001)
+        assertEquals(500.0, spend(Bank.SBER, "Оплата по карте *1234 500 р OZON").amount, 0.001)
+    }
+
+    @Test fun thinSpaceCapitalRoubleAndRur() {
+        assertEquals(1250.0, spend(Bank.TBANK, "Покупка 1 250 RUB PYATEROCHKA").amount, 0.001)
+        assertEquals(500.0, spend(Bank.SBER, "Покупка 500 Р MAGNIT").amount, 0.001)
+        assertEquals(500.0, spend(Bank.SBER, "Покупка 500 РУБ MAGNIT").amount, 0.001)
+        val rur = spend(Bank.ALFA, "Покупка 500 RUR MAGNIT")
+        assertEquals(Currency.RUB, rur.currency)
+        assertEquals(500.0, rur.amount, 0.001)
+    }
+
+    @Test fun cancelledDeclinedCodesAndIncomeAnywhereAreNotSpends() {
+        listOf(
+            "Покупка 500р PYATEROCHKA отменена",
+            "Покупка 1 250р PYATEROCHKA отклонена: недостаточно средств",
+            "Оплата 500р OZON. Отмена операции",
+            "Подтвердите оплату 1 250р в OZON. Код: 123456",
+            "Входящий перевод 5 000р от Иван И.",
+            "Вам перевод 5 000 ₽ от Ивана И.",
+            "Перевод 5 000р от Иван И.",
+            "Перевод с карты 500р на вклад",
+            "Перевод между своими счетами 500р",
+        ).forEach { assertEquals(it, BankParse.NotSpend, parseBankMessage(Bank.SBER, it, t)) }
+    }
+
+    @Test fun shopNameWithCodeInsideIsStillASpend() {
+        assertEquals("КОДЕКС", spend(Bank.SBER, "Покупка 500р КОДЕКС").merchant)
+    }
+
     @Test fun spendWordWithoutAmountIsUnknown() {
         assertEquals(BankParse.Unknown, parseBankMessage(Bank.VTB, "Списание по счёту ****1234 на сумму сто рублей", t))
     }

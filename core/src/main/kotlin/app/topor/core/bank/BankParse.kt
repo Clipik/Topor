@@ -25,15 +25,23 @@ sealed interface BankParse {
 /** Word starts that mean money went out. */
 private val SPEND_WORDS = Regex("""(?iu)(?<![\p{L}])(покупк|оплат|списан|перевод)""")
 
-/** Word starts that mean this is not a spend, when they come before any spend word. */
-private val STOP_WORDS =
-    Regex("""(?iu)(?<![\p{L}])(поступлени|зачислени|возврат|отмен|отказ|код|пароль|кешбэк|кэшбэк|пополнени)""")
+/** Not a spend when one of these comes before any spend word ("Оплата … пополнение" stays a spend). */
+private val STOP_BEFORE = Regex("""(?iu)(?<![\p{L}])(поступлени|зачислени|кешбэк|кэшбэк|пополнени)""")
 
-private const val SEP = "   "
+/** Anywhere in the text these mean nothing went out: cancelled, declined, a code, money coming in, or moved between own accounts. */
+private val STOP_ANYWHERE = Regex(
+    """(?iu)(?<![\p{L}])(отмен|отклон|отказ|возврат|пароль|подтверд|не\s+выполн|входящ|вам\s+перевод|между\s+своими|код(?![\p{L}]))""" +
+        """|(?<![\p{L}])перевод(?:\s+\S+){0,6}?\s+от\s""" +
+        """|(?<![\p{L}])на\s+(вклад|накопит|свой)""",
+)
 
-/** Amount with an optional sign and a currency right after it. */
+/**
+ * Amount with an optional sign and a currency right after it, in a line whose spaces are all plain ones.
+ * Nothing number-like may stand right before it, so a date, a time or card digits are not read as its thousands.
+ */
 private val AMOUNT = Regex(
-    """([+-]?)(\d{1,3}(?:[$SEP]\d{3})+|\d+)(?:[.,](\d{1,2}))?[$SEP]?(₽|руб\.?|р\.?(?![\p{L}])|RUB|USD|\$|THB|฿|[A-Z]{3}(?![A-Za-z]))""",
+    """(?<![\d.,:*])([+-]?)(\d{1,3}(?: \d{3})+|\d+)(?:[.,](\d{1,2}))? ?""" +
+        """((?iu:₽|руб\.?|р\.?(?![\p{L}])|RUB|RUR|USD|THB)|\$|฿|[A-Z]{3}(?![A-Za-z]))""",
 )
 
 private val CARD = Regex("""(?iu)(?:\*|VISA|MIR|МИР|MC|ECMC|MAES)[\s-]?(\d{4})(?!\d)""")
@@ -41,26 +49,26 @@ private val CARD = Regex("""(?iu)(?:\*|VISA|MIR|МИР|MC|ECMC|MAES)[\s-]?(\d{4}
 /** Where the merchant's name ends. */
 private val MERCHANT_END = Regex("""(?iu)(баланс|доступно|остаток|,?\s*карта)""")
 
-/** "1 250,50" → 1250.5. */
-fun parseRubAmount(s: String): Double? =
-    s.filterNot { it in SEP }.replace(',', '.').toDoubleOrNull()
+/** Any whitespace, the thin and non-breaking spaces banks put inside amounts included. */
+private val SPACES = Regex("""[\s\p{Zs}]+""")
 
-private fun currencyOf(token: String): Currency? = when {
-    token == "₽" || token.startsWith("р") || token.startsWith("руб") || token == "RUB" -> Currency.RUB
-    token == "USD" || token == "$" -> Currency.USD
-    token == "THB" || token == "฿" -> Currency.THB
-    else -> null
+/** "1 250,50" → 1250.5, whatever kind of space separates the thousands. */
+fun parseRubAmount(s: String): Double? = s.replace(SPACES, "").replace(',', '.').toDoubleOrNull()
+
+private fun currencyOf(token: String): Currency? = when (val t = token.lowercase()) {
+    "₽", "rub", "rur" -> Currency.RUB
+    "usd", "$" -> Currency.USD
+    "thb", "฿" -> Currency.THB
+    else -> if (t.startsWith("р")) Currency.RUB else null
 }
 
 fun parseBankMessage(bank: Bank, text: String, time: LocalDateTime): BankParse {
-    val line = text.replace(Regex("""[\s  ]+"""), " ").trim()
+    val line = text.replace(SPACES, " ").trim()
     val spendWord = SPEND_WORDS.find(line) ?: return BankParse.NotSpend
-    val stop = STOP_WORDS.find(line)
+    val stop = STOP_BEFORE.find(line)
     if (stop != null && stop.range.first < spendWord.range.first) return BankParse.NotSpend
+    if (STOP_ANYWHERE.containsMatchIn(line)) return BankParse.NotSpend
     val transfer = spendWord.value.lowercase().startsWith("перевод")
-    if (transfer && Regex("""(?iu)^перевод\s+(от|из)\b""").containsMatchIn(line.substring(spendWord.range.first))) {
-        return BankParse.NotSpend
-    }
 
     val amount = AMOUNT.find(line, spendWord.range.last + 1) ?: return BankParse.Unknown
     if (amount.groupValues[1] == "+") return BankParse.NotSpend

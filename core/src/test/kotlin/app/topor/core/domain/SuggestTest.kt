@@ -1,9 +1,9 @@
 package app.topor.core.domain
 
-import app.topor.core.domain.Category.GROCERIES
-import app.topor.core.domain.Category.NONE
-import app.topor.core.domain.Category.OTHER
-import app.topor.core.domain.Category.TRANSPORT
+import app.topor.core.domain.Category.Companion.GROCERIES
+import app.topor.core.domain.Category.Companion.NONE
+import app.topor.core.domain.Category.Companion.OTHER
+import app.topor.core.domain.Category.Companion.TRANSPORT
 import app.topor.core.domain.Currency.RUB
 import app.topor.core.domain.Currency.THB
 import org.junit.Assert.assertEquals

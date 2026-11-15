@@ -9,6 +9,8 @@ import app.topor.core.domain.Currency
 import app.topor.core.domain.DictEntry
 import app.topor.core.domain.Dictionary
 import app.topor.core.domain.Expense
+import app.topor.core.domain.Period
+import app.topor.core.domain.Recurring
 import app.topor.core.domain.SEED
 import app.topor.core.domain.normalize
 import app.topor.core.domain.parseAmount
@@ -37,9 +39,6 @@ sealed interface Guess {
     data class Found(val entry: DictEntry) : Guess
 }
 
-/** A service life the user picked by hand; [months] null means "not a durable purchase". */
-data class LifeChoice(val months: Int?)
-
 /** State of the two-step entry: amount, then what it was for. Shared by both screens. */
 class EntryViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = app.repo
@@ -48,11 +47,17 @@ class EntryViewModel(app: Application) : AndroidViewModel(app) {
     val amountText = MutableStateFlow("")
     val whatText = MutableStateFlow("")
     val categoryOverride = MutableStateFlow<Category?>(null)
-    val lifeOverride = MutableStateFlow<LifeChoice?>(null)
     val guess = MutableStateFlow<Guess>(Guess.None)
+
+    /** "Постоянная трата": the expense also becomes a payment that repeats every [period]. */
+    val recurring = MutableStateFlow(false)
+    val period = MutableStateFlow(Period.MONTH)
 
     /** Id of the expense just added, while the "Добавлено · Отменить" strip is showing. */
     val added = MutableStateFlow<Long?>(null)
+
+    /** The repeating payment started together with [added], undone with it. */
+    private var addedRecurring: Long? = null
 
     val currency: StateFlow<Currency> = repo.settings.currency.stateIn(viewModelScope, SharingStarted.Eagerly, Currency.THB)
     val rates = repo.settings.rates.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -82,7 +87,7 @@ class EntryViewModel(app: Application) : AndroidViewModel(app) {
         dictionary.value.resolve(query)?.let { return Guess.Found(it) }
         val key = normalize(query)
         expenses.value.firstOrNull { it.resolved && normalize(it.title) == key }?.let {
-            return Guess.Found(DictEntry(key, it.item, it.category, it.lifeMonths))
+            return Guess.Found(DictEntry(key, it.item, it.category))
         }
         // Unknown word: wait for the typing to settle, then ask the model if one is configured.
         guess.value = Guess.None
@@ -91,7 +96,7 @@ class EntryViewModel(app: Application) : AndroidViewModel(app) {
         guess.value = Guess.Loading
         val result = withContext(Dispatchers.IO) { LlmClient(config).classify(query, dictionary.value.items) }
         return when (result) {
-            is LlmResult.Ok -> Guess.Found(DictEntry(key, result.value.item, result.value.category, result.value.lifeMonths))
+            is LlmResult.Ok -> Guess.Found(DictEntry(key, result.value.item, result.value.category))
             is LlmResult.Fail -> Guess.None
         }
     }
@@ -112,8 +117,7 @@ class EntryViewModel(app: Application) : AndroidViewModel(app) {
         if (title.isBlank()) return
         val found = (guess.value as? Guess.Found)?.entry
         val category = categoryOverride.value ?: found?.category ?: Category.NONE
-        val lifeChoice = lifeOverride.value
-        val life = if (lifeChoice != null) lifeChoice.months else found?.lifeMonths
+        val repeatEvery = if (recurring.value) period.value else null
         val resolved = found != null || categoryOverride.value != null
         val item = found?.item ?: normalize(title)
         val expense = Expense(
@@ -124,14 +128,19 @@ class EntryViewModel(app: Application) : AndroidViewModel(app) {
             title = title,
             item = item,
             category = category,
-            lifeMonths = life,
             resolved = resolved,
         )
         val known = dictionary.value.exact(title)
         viewModelScope.launch {
             val id = repo.addExpense(expense)
-            if (resolved && (known == null || known.category != category || known.lifeMonths != life)) {
-                repo.learn(DictEntry(normalize(title), item, category, life))
+            // Today's payment is the expense just written, so the repeating one starts counted.
+            addedRecurring = repeatEvery?.let {
+                repo.startRecurring(
+                    Recurring(title = title, amount = amount, currency = expense.currency, category = category, period = it, start = expense.date, posted = 1),
+                )
+            }
+            if (resolved && (known == null || known.category != category)) {
+                repo.learn(DictEntry(normalize(title), item, category))
             }
             reset()
             added.value = id
@@ -142,6 +151,7 @@ class EntryViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Adds the same expense again, dated today. */
     fun repeat(e: Expense) {
+        addedRecurring = null
         viewModelScope.launch {
             added.value = repo.addExpense(
                 e.copy(id = 0, date = LocalDate.now(), rates = rates.value ?: e.rates, suggestedLife = null),
@@ -152,13 +162,19 @@ class EntryViewModel(app: Application) : AndroidViewModel(app) {
     fun undoAdded() {
         val id = added.value ?: return
         added.value = null
-        viewModelScope.launch { repo.deleteExpense(id) }
+        val r = addedRecurring
+        addedRecurring = null
+        viewModelScope.launch {
+            repo.deleteExpense(id)
+            r?.let { repo.deleteRecurring(it) }
+        }
     }
 
     fun reset() {
         amountText.value = ""
         whatText.value = ""
         categoryOverride.value = null
-        lifeOverride.value = null
+        recurring.value = false
+        period.value = Period.MONTH
     }
 }

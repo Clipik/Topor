@@ -9,12 +9,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.filterToOne
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Expense
+import app.topor.core.domain.Period
 import app.topor.core.domain.Rates
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -141,5 +145,50 @@ class UnknownWordTest : EntryFlow() {
         assertEquals(Category.NONE, e.category)
         assertEquals(false, e.resolved)
         rule.onNodeWithText("Добавлено").assertIsDisplayed()
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35])
+class RecurringOwnCategoryTest : EntryFlow() {
+    @Test fun ownCategoryAndRecurringSwitchAreSavedTogetherAndUndoneTogether() {
+        runBlocking { repo.settings.setRates(Rates(100.0, 35.0), LocalDate.now()) }
+        rule.waitUntil(10_000) { !shown("Задайте курс валют") }
+        rule.onNode(hasSetTextAction()).performTextInput("300")
+        rule.onNodeWithContentDescription("Далее").performClick()
+        rule.waitUntil(10_000) { shownByDescription("Сохранить") }
+        rule.onNode(hasSetTextAction()).performTextInput("абракадабра")
+
+        // The last line of the category list is a field for a category of one's own.
+        rule.waitUntil(10_000) { shown("без категории") }
+        rule.onNodeWithText("без категории").performClick()
+        rule.onAllNodes(hasSetTextAction()).filterToOne(androidx.compose.ui.test.hasText("Своя категория")).performTextInput("Питомцы")
+        rule.onNodeWithContentDescription("Значок gift").performScrollTo().performClick()
+        rule.onNodeWithText("Добавить").performScrollTo().performClick()
+        rule.waitUntil(10_000) { shown("Питомцы") && !shown("Добавить") }
+
+        // Recurring: a switch, then a slider that snaps from a day to a year.
+        rule.onNodeWithText("Постоянная трата").performClick()
+        rule.onNodeWithContentDescription("Как часто").performSemanticsAction(SemanticsActions.SetProgress) { it(Period.TWO_WEEKS.ordinal.toFloat()) }
+        rule.waitUntil(10_000) { shown("каждые 2 недели") }
+        rule.onNodeWithContentDescription("Сохранить").performClick()
+
+        // Back on the amount screen once both are written.
+        rule.waitUntil(10_000) { shown("Добавлено") }
+        rule.waitUntil(10_000) { expenses().size == 1 && runBlocking { repo.recurring.first() }.size == 1 }
+        val e = expenses().single()
+        assertEquals("Питомцы", e.category.title)
+        assertTrue(e.category.custom)
+        assertEquals(null, e.lifeMonths)
+        val r = runBlocking { repo.recurring.first() }.single()
+        assertEquals(Period.TWO_WEEKS, r.period)
+        assertEquals(e.category, r.category)
+        assertEquals(LocalDate.now().plusWeeks(2), r.next)
+
+        rule.onNodeWithText("Отменить").performClick()
+        rule.waitUntil(10_000) { !shown("Добавлено") }
+        rule.waitUntil(10_000) { expenses().isEmpty() && runBlocking { repo.recurring.first() }.isEmpty() }
+        // The category stays for next time.
+        assertTrue(runBlocking { repo.categories.first() }.any { it.title == "Питомцы" && it.icon == "gift" })
     }
 }

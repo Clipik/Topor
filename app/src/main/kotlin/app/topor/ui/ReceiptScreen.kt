@@ -72,7 +72,7 @@ fun ReceiptScreen(id: Long, onBack: () -> Unit, onSettings: () -> Unit) {
                         keyboardType = KeyboardType.Decimal,
                         trailing = { CurrencyToggle(d.currency, onClick = { vm.edit { it.copy(currency = it.currency.next()) } }) },
                     )
-                    Choice("Категория", d.category.title) { pickCategory = true }
+                    CategoryChoice(d.category) { pickCategory = true }
                     Text("Дата: ${d.date.numeric()}", color = ToporColors.textDim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
 
                     if (d.mismatch) {
@@ -123,7 +123,7 @@ fun ReceiptScreen(id: Long, onBack: () -> Unit, onSettings: () -> Unit) {
 
     if (pickCategory) {
         val current = (state as? ReceiptState.Ready)?.draft?.category
-        PickerDialog("Категория", CATEGORY_CHOICES, { it.title }, current, { c -> vm.edit { it.copy(category = c) }; pickCategory = false }, { pickCategory = false })
+        CategoryPickerDialog(current, { c -> vm.edit { it.copy(category = c) }; pickCategory = false }, { pickCategory = false })
     }
     if (confirmDiscard) {
         ConfirmDialog(

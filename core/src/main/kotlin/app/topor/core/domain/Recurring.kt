@@ -3,11 +3,24 @@ package app.topor.core.domain
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 
+enum class PeriodUnit { DAY, WEEK, MONTH }
+
+/**
+ * How often a payment comes back, from every day to every year: the stops of the slider, in order.
+ * WEEK, MONTH and YEAR keep their old names, so earlier data and backups still read.
+ */
 @Serializable
-enum class Period(val title: String) {
-    WEEK("каждую неделю"),
-    MONTH("каждый месяц"),
-    YEAR("каждый год"),
+enum class Period(val title: String, val short: String, val unit: PeriodUnit, val count: Int) {
+    DAY("каждый день", "день", PeriodUnit.DAY, 1),
+    TWO_DAYS("каждые 2 дня", "2 дня", PeriodUnit.DAY, 2),
+    THREE_DAYS("каждые 3 дня", "3 дня", PeriodUnit.DAY, 3),
+    WEEK("каждую неделю", "неделя", PeriodUnit.WEEK, 1),
+    TWO_WEEKS("каждые 2 недели", "2 недели", PeriodUnit.WEEK, 2),
+    MONTH("каждый месяц", "месяц", PeriodUnit.MONTH, 1),
+    TWO_MONTHS("каждые 2 месяца", "2 месяца", PeriodUnit.MONTH, 2),
+    QUARTER("каждые 3 месяца", "3 месяца", PeriodUnit.MONTH, 3),
+    HALF_YEAR("каждые полгода", "полгода", PeriodUnit.MONTH, 6),
+    YEAR("каждый год", "год", PeriodUnit.MONTH, 12),
 }
 
 /** Most payments written down in one pass; any rest follows on the next pass. */
@@ -29,10 +42,13 @@ data class Recurring(
     val posted: Int = 0,
 ) {
     /** Counted from [start] each time, so the 31st stays the 31st after a short month. */
-    fun occurrence(n: Int): LocalDate = when (period) {
-        Period.WEEK -> start.plusWeeks(n.toLong())
-        Period.MONTH -> start.plusMonths(n.toLong())
-        Period.YEAR -> start.plusYears(n.toLong())
+    fun occurrence(n: Int): LocalDate {
+        val steps = n.toLong() * period.count
+        return when (period.unit) {
+            PeriodUnit.DAY -> start.plusDays(steps)
+            PeriodUnit.WEEK -> start.plusWeeks(steps)
+            PeriodUnit.MONTH -> start.plusMonths(steps)
+        }
     }
 
     val next: LocalDate get() = occurrence(posted)
@@ -52,14 +68,10 @@ data class Recurring(
 
     /**
      * A monthly or yearly payment covers the whole period, so the chart spreads it over that period
-     * the way it spreads a durable purchase over its life. Weekly ones are short enough to count on the day.
+     * the way it spreads a durable purchase over its life. Shorter ones are counted on the day.
      */
     val lifeMonths: Int?
-        get() = when (period) {
-            Period.WEEK -> null
-            Period.MONTH -> 1
-            Period.YEAR -> 12
-        }
+        get() = if (period.unit == PeriodUnit.MONTH) period.count else null
 
     fun expenseOn(day: LocalDate, rates: Rates?) = Expense(
         date = day,
@@ -74,10 +86,10 @@ data class Recurring(
 
     /** Rough cost of one month, for the total at the top of the list. */
     fun perMonth(c: Currency, rates: Rates?): Double? = convert(amount, currency, c, rates)?.let {
-        when (period) {
-            Period.WEEK -> it * 52 / 12
-            Period.MONTH -> it
-            Period.YEAR -> it / 12
+        when (period.unit) {
+            PeriodUnit.DAY -> it * 365 / 12 / period.count
+            PeriodUnit.WEEK -> it * 52 / 12 / period.count
+            PeriodUnit.MONTH -> it / period.count
         }
     }
 }

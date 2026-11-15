@@ -104,21 +104,38 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
     }
     val savedMark: @Composable () -> Unit = {
         AnimatedVisibility(ratesSaved, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-            Icon(Icons.Check, "Сохранено", tint = ToporColors.ok, modifier = Modifier.padding(end = 10.dp).size(20.dp))
+            Icon(Icons.Check, "Сохранено", tint = ToporColors.ok, modifier = Modifier.padding(start = 10.dp).size(20.dp))
         }
     }
 
     // ----- budget -----
     var topUpText by remember { mutableStateOf("") }
     var topUpCurrency by remember(currency) { mutableStateOf(currency) }
-    val left = balance(topUps, expenses, currency)
+    // The money left can be read in any currency; it starts in the main one.
+    var leftCurrency by remember(currency) { mutableStateOf(currency) }
+    val left = balance(topUps, expenses, leftCurrency)
     val topUpAmount = parseAmount(topUpText)
     var editBalance by remember { mutableStateOf(false) }
 
     // ----- llm -----
     var llm by remember { mutableStateOf(LlmFields()) }
     var llmStatus by remember { mutableStateOf<String?>(null) }
+    // Like the rates, only what the user changed is saved, a moment after the last change.
+    var llmEdited by remember { mutableStateOf(false) }
+    var llmSaved by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { llm = repo.settings.llmFields.first() }
+    LaunchedEffect(llm, llmEdited) {
+        if (!llmEdited) return@LaunchedEffect
+        llmSaved = false
+        delay(RATES_AUTOSAVE_MS)
+        repo.settings.setLlm(llm)
+        llmSaved = true
+        llmStatus = "Сохранено"
+    }
+    val unsavedLlm by rememberUpdatedState(if (llmEdited && !llmSaved) llm else null)
+    DisposableEffect(Unit) {
+        onDispose { unsavedLlm?.let { f -> repo.background.launch { repo.settings.setLlm(f) } } }
+    }
 
     // ----- backup -----
     var backupStatus by remember { mutableStateOf<String?>(null) }
@@ -167,7 +184,7 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                     label = "1 $ в рублях",
                     placeholder = "0",
                     keyboardType = KeyboardType.Decimal,
-                    leading = savedMark,
+                    trailing = savedMark,
                 )
                 Field(
                     thb,
@@ -175,7 +192,7 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                     label = "1 $ в батах",
                     placeholder = "0",
                     keyboardType = KeyboardType.Decimal,
-                    leading = savedMark,
+                    trailing = savedMark,
                 )
                 Text(
                     when {
@@ -195,12 +212,13 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
             SectionTitle("Запас денег")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    left?.let { "Осталось ${money(it, currency)}" } ?: "Запас не задан",
+                    left?.let { "Осталось ${money(it, leftCurrency)}" } ?: "Запас не задан",
                     color = ToporColors.text,
                     fontSize = 22.sp,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 4.dp),
                 )
                 if (left != null) {
+                    CurrencyToggle(leftCurrency, onClick = { leftCurrency = leftCurrency.next() })
                     CircleButton(Icons.Edit, onClick = { editBalance = true }, size = 44.dp, description = "Исправить запас")
                 }
             }
@@ -237,40 +255,32 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                 fontSize = 13.sp,
                 modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
             )
-            LlmSection(llm) { llm = it; llmStatus = null }
+            LlmSection(llm) { llm = it; llmEdited = true; llmStatus = null }
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    llmStatus ?: "Ключ хранится на телефоне в зашифрованном виде и в резервную копию не попадает.",
+                    llmStatus ?: "Сохраняется само. Ключ хранится на телефоне в зашифрованном виде и в резервную копию не попадает.",
                     color = ToporColors.textDim,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrimaryButton(
-                        "Сохранить",
-                        accent = false,
-                        modifier = Modifier.weight(1f),
-                        onClick = { scope.launch { repo.settings.setLlm(llm); llmStatus = "Сохранено" } },
-                    )
-                    PrimaryButton(
-                        "Проверить",
-                        accent = false,
-                        modifier = Modifier.weight(1f),
-                        enabled = llm.config != null,
-                        onClick = {
-                            val config = llm.config ?: return@PrimaryButton
-                            llmStatus = "Проверяю…"
-                            scope.launch {
-                                repo.settings.setLlm(llm)
-                                val result = withContext(Dispatchers.IO) { LlmClient(config).classify("кофе", emptyList()) }
-                                llmStatus = when (result) {
-                                    is LlmResult.Ok -> "Работает и сохранено: «кофе» → ${result.value.category.title}"
-                                    is LlmResult.Fail -> result.reason
-                                }
+                PrimaryButton(
+                    "Проверить",
+                    accent = false,
+                    enabled = llm.config != null,
+                    onClick = {
+                        val config = llm.config ?: return@PrimaryButton
+                        llmStatus = "Проверяю…"
+                        scope.launch {
+                            repo.settings.setLlm(llm)
+                            llmSaved = true
+                            val result = withContext(Dispatchers.IO) { LlmClient(config).classify("кофе", emptyList()) }
+                            llmStatus = when (result) {
+                                is LlmResult.Ok -> "Работает: «кофе» → ${result.value.category.title}"
+                                is LlmResult.Fail -> result.reason
                             }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             }
 
             SectionTitle("Резервная копия")
@@ -286,7 +296,7 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                     })
                 }
                 Text(
-                    backupStatus ?: "Все траты, запас, словарь и курс одним файлом. Ключ API в копию не попадает.",
+                    backupStatus ?: "Все траты, запас, категории, словарь и курс одним файлом. Ключ API в копию не попадает.",
                     color = ToporColors.textDim,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -299,10 +309,10 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
     if (editBalance && left != null) {
         BalanceDialog(
             current = left,
-            currency = currency,
+            currency = leftCurrency,
             onSave = { target ->
                 editBalance = false
-                scope.launch { repo.correctBalance(target, currency) }
+                scope.launch { repo.correctBalance(target, leftCurrency) }
             },
             onDismiss = { editBalance = false },
         )

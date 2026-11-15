@@ -1,7 +1,7 @@
 package app.topor.core.domain
 
-import app.topor.core.domain.Category.TECH
-import app.topor.core.domain.Category.TRANSPORT
+import app.topor.core.domain.Category.Companion.TECH
+import app.topor.core.domain.Category.Companion.TRANSPORT
 import app.topor.core.domain.Currency.RUB
 import app.topor.core.domain.Currency.THB
 import app.topor.core.domain.Currency.USD

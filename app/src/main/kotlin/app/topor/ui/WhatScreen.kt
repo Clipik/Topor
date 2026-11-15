@@ -15,7 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.topor.core.domain.Category
+import app.topor.core.domain.Recurring
 import app.topor.core.domain.parseAmount
 
 /** Step two: what the money went on. An empty field accepts the grey suggestion. */
@@ -44,14 +49,13 @@ fun WhatScreen(vm: EntryViewModel, onBack: () -> Unit, onSaved: () -> Unit) {
     val suggestion by vm.suggestion.collectAsStateWithLifecycle()
     val guess by vm.guess.collectAsStateWithLifecycle()
     val categoryOverride by vm.categoryOverride.collectAsStateWithLifecycle()
-    val lifeOverride by vm.lifeOverride.collectAsStateWithLifecycle()
+    val recurring by vm.recurring.collectAsStateWithLifecycle()
+    val period by vm.period.collectAsStateWithLifecycle()
 
     var pickCategory by remember { mutableStateOf(false) }
-    var pickLife by remember { mutableStateOf(false) }
 
     val found = (guess as? Guess.Found)?.entry
     val category: Category = categoryOverride ?: found?.category ?: Category.NONE
-    val life: Int? = lifeOverride.let { if (it != null) it.months else found?.lifeMonths }
     val hasTitle = text.isNotBlank() || !suggestion.isNullOrBlank()
 
     fun save() {
@@ -78,34 +82,42 @@ fun WhatScreen(vm: EntryViewModel, onBack: () -> Unit, onSaved: () -> Unit) {
             )
         }
 
-        Spacer(Modifier.height(56.dp))
+        // Scrolls when the keyboard and the period slider leave too little room.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Spacer(Modifier.height(40.dp))
 
-        Field(
-            value = text,
-            onValueChange = { vm.whatText.value = it.take(80) },
-            placeholder = suggestion ?: "На что?",
-            imeAction = ImeAction.Done,
-            onImeAction = { save() },
-            fontSize = 26,
-            modifier = Modifier.heightIn(min = 92.dp),
-        )
+            Field(
+                value = text,
+                onValueChange = { vm.whatText.value = it.take(80) },
+                placeholder = suggestion ?: "На что?",
+                imeAction = ImeAction.Done,
+                onImeAction = { save() },
+                fontSize = 26,
+                modifier = Modifier.heightIn(min = 92.dp),
+            )
 
-        if (hasTitle) {
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HintPill(
-                    text = if (guess is Guess.Loading && categoryOverride == null) "…" else category.title,
-                    strong = category != Category.NONE,
-                    onClick = { pickCategory = true },
-                )
-                HintPill(
-                    text = life?.let { "служит ${lifeLabel(it)}" } ?: "срок службы",
-                    strong = life != null,
-                    onClick = { pickLife = true },
+            if (hasTitle) {
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CategoryPill(
+                        category = category,
+                        loading = guess is Guess.Loading && categoryOverride == null,
+                        onClick = { pickCategory = true },
+                    )
+                }
+            }
+
+            RecurringSwitch(recurring, onChange = { vm.recurring.value = it }, modifier = Modifier.padding(top = 12.dp))
+            if (recurring) {
+                PeriodSlider(period, onChange = { vm.period.value = it }, modifier = Modifier.padding(top = 12.dp))
+                val next = Recurring(title = "", amount = 0.0, currency = currency, category = category, period = period, start = java.time.LocalDate.now()).occurrence(1)
+                Text(
+                    "Сегодняшняя запишется сейчас, следующая — ${next.numeric()}, дальше сама",
+                    color = ToporColors.textDim,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
             }
         }
-
-        Spacer(Modifier.weight(1f))
 
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
             CircleButton(
@@ -120,37 +132,58 @@ fun WhatScreen(vm: EntryViewModel, onBack: () -> Unit, onSaved: () -> Unit) {
     }
 
     if (pickCategory) {
-        PickerDialog(
-            title = "Категория",
-            options = CATEGORY_CHOICES,
-            label = { it.title },
+        CategoryPickerDialog(
             selected = category,
             onPick = { vm.categoryOverride.value = it; pickCategory = false },
             onDismiss = { pickCategory = false },
         )
     }
-    if (pickLife) {
-        PickerDialog(
-            title = "Срок службы",
-            options = LIFE_CHOICES,
-            label = ::lifeChoiceLabel,
-            selected = life,
-            onPick = { vm.lifeOverride.value = LifeChoice(it); pickLife = false },
-            onDismiss = { pickLife = false },
+}
+
+/** "Постоянная трата" with a switch; the whole row is tappable. */
+@Composable
+fun RecurringSwitch(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ToporColors.surface)
+            .clickable { onChange(!on) }
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Постоянная трата", color = if (on) ToporColors.text else ToporColors.textDim, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Switch(
+            checked = on,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ToporColors.bg,
+                checkedTrackColor = ToporColors.accent,
+                uncheckedThumbColor = ToporColors.textDim,
+                uncheckedTrackColor = ToporColors.surfaceHigh,
+                uncheckedBorderColor = ToporColors.surfaceHigh,
+            ),
         )
     }
 }
 
 @Composable
-private fun HintPill(text: String, strong: Boolean, onClick: () -> Unit) {
-    Text(
-        text,
-        color = if (strong) ToporColors.text else ToporColors.textDim,
-        fontSize = 15.sp,
-        modifier = Modifier
+private fun CategoryPill(category: Category, loading: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(ToporColors.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    )
+            .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryIcon(category, size = 30.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (loading) "…" else category.title,
+            color = if (category != Category.NONE) ToporColors.text else ToporColors.textDim,
+            fontSize = 15.sp,
+        )
+    }
 }

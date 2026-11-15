@@ -6,6 +6,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -74,8 +76,6 @@ fun HistoryScreen(onBack: () -> Unit, onEdit: (Long) -> Unit) {
                                 }
                             },
                             onDelete = { toDelete = e },
-                            onApplyLife = { scope.launch { repo.updateExpense(e.copy(lifeMonths = e.suggestedLife, suggestedLife = null)) } },
-                            onDeclineLife = { scope.launch { repo.updateExpense(e.copy(suggestedLife = null)) } },
                         )
                     }
                 }
@@ -101,8 +101,6 @@ private fun ExpenseRow(
     onEdit: () -> Unit,
     onRepeat: () -> Unit,
     onDelete: () -> Unit,
-    onApplyLife: () -> Unit,
-    onDeclineLife: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
@@ -119,13 +117,11 @@ private fun ExpenseRow(
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                CategoryIcon(e.category, size = 36.dp)
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(e.title, color = ToporColors.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val notes = buildList {
-                        add(if (e.resolved) e.category.title else "не разобрано")
-                        e.lifeMonths?.takeIf { it > 0 }?.let { add("служит ${lifeLabel(it)}") }
-                    }
-                    Text(notes.joinToString(" · "), color = ToporColors.textDim, fontSize = 13.sp)
+                    Text(if (e.resolved) e.category.title else "не разобрано", color = ToporColors.textDim, fontSize = 13.sp)
                 }
                 Text(money(e.amount, e.currency), color = ToporColors.text, fontSize = 17.sp)
             }
@@ -156,16 +152,6 @@ private fun ExpenseRow(
                     }
                 }
             }
-        }
-
-        e.suggestedLife?.takeIf { it > 0 }?.let { months ->
-            Notice(
-                "Служит ${lifeLabel(months)}? Расход размажется на этот срок",
-                action = "Да",
-                onAction = onApplyLife,
-                onDismiss = onDeclineLife,
-                modifier = Modifier.padding(bottom = 6.dp),
-            )
         }
     }
 }

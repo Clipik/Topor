@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
+import app.topor.core.domain.Category
+import app.topor.core.domain.CategoryDef
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Rates
 import app.topor.core.llm.LlmConfig
@@ -18,6 +20,8 @@ import app.topor.core.llm.recommendedModels
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import java.security.KeyStore
 import java.time.LocalDate
 import javax.crypto.Cipher
@@ -80,7 +84,11 @@ class Settings(context: Context, private val secrets: Secrets = KeystoreSecrets(
         val llmUrl = stringPreferencesKey("llm_url")
         val llmModel = stringPreferencesKey("llm_model")
         val llmKey = stringPreferencesKey("llm_key_enc")
+        val categories = stringPreferencesKey("categories")
     }
+
+    private val categoriesJson = Json { ignoreUnknownKeys = true }
+    private val categoriesSerializer = ListSerializer(CategoryDef.serializer())
 
     private fun <T> read(block: (Preferences) -> T): Flow<T> = store.data.map(block).distinctUntilChanged()
 
@@ -102,6 +110,24 @@ class Settings(context: Context, private val secrets: Secrets = KeystoreSecrets(
     }
 
     val llm: Flow<LlmConfig?> = llmFields.map { it.config }
+
+    /** Categories the user made, oldest first. */
+    val customCategories: Flow<List<Category>> = read { p ->
+        p[K.categories]?.let { text ->
+            runCatching { categoriesJson.decodeFromString(categoriesSerializer, text) }.getOrNull()
+        }.orEmpty().map { it.toCategory() }
+    }
+
+    suspend fun setCustomCategories(list: List<CategoryDef>) {
+        store.edit { it[K.categories] = categoriesJson.encodeToString(categoriesSerializer, list) }
+    }
+
+    suspend fun addCustomCategory(c: Category) {
+        store.edit { p ->
+            val now = p[K.categories]?.let { runCatching { categoriesJson.decodeFromString(categoriesSerializer, it) }.getOrNull() }.orEmpty()
+            p[K.categories] = categoriesJson.encodeToString(categoriesSerializer, now.filterNot { it.name == c.name } + c.toDef())
+        }
+    }
 
     suspend fun setCurrency(c: Currency) {
         store.edit { it[K.currency] = c.name }

@@ -68,7 +68,7 @@ class LlmSettingsTest {
         rule.onNodeWithText("qwen-vl").performClick()
         rule.waitUntil(10_000) { !shown("Моделей: 2") }
 
-        rule.onNodeWithText("Сохранить").performScrollTo().performClick()
+        // No save button: the choice is kept by itself a moment later.
         rule.waitUntil(10_000) { shown("Сохранено") }
 
         val saved = runBlocking { repo.settings.llmFields.first() }

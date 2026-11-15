@@ -58,11 +58,9 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
     var currency by remember { mutableStateOf(Currency.THB) }
     var title by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(Category.NONE) }
-    var life by remember { mutableStateOf<Int?>(null) }
     var date by remember { mutableStateOf(LocalDate.now()) }
 
     var pickCategory by remember { mutableStateOf(false) }
-    var pickLife by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -76,7 +74,6 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
             currency = e.currency
             title = e.title
             category = e.category
-            life = e.lifeMonths
             date = e.date
         }
     }
@@ -96,8 +93,7 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
                 trailing = { CurrencyToggle(currency, onClick = { currency = currency.next() }) },
             )
             Field(value = title, onValueChange = { title = it.take(80) }, label = "На что")
-            Choice("Категория", category.title) { pickCategory = true }
-            Choice("Срок службы", lifeChoiceLabel(life)) { pickLife = true }
+            CategoryChoice(category) { pickCategory = true }
             Choice("Дата", date.numeric()) { pickDate = true }
 
             if (e.subItems.isNotEmpty()) {
@@ -121,23 +117,22 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
                     val amountValue = parsed ?: return@PrimaryButton
                     val name = title.trim()
                     val renamed = normalize(name) != normalize(e.title)
-                    val reclassified = category != e.category || life != e.lifeMonths
+                    val reclassified = category != e.category
                     val updated = e.copy(
                         amount = amountValue,
                         currency = currency,
                         title = name,
                         item = if (renamed) normalize(name) else e.item,
                         category = category,
-                        lifeMonths = life,
                         date = date,
                         resolved = e.resolved || reclassified,
-                        suggestedLife = if (life != e.lifeMonths) null else e.suggestedLife,
+                        suggestedLife = null,
                     )
                     scope.launch {
                         repo.updateExpense(updated)
                         // A hand-made correction teaches the dictionary; receipts are shops, not words.
                         if (reclassified && e.subItems.isEmpty()) {
-                            repo.learn(DictEntry(normalize(name), updated.item, category, life))
+                            repo.learn(DictEntry(normalize(name), updated.item, category))
                         }
                         withContext(Dispatchers.Main) { onBack() }
                     }
@@ -147,10 +142,7 @@ fun EditExpenseScreen(id: Long, onBack: () -> Unit) {
     }
 
     if (pickCategory) {
-        PickerDialog("Категория", CATEGORY_CHOICES, { it.title }, category, { category = it; pickCategory = false }, { pickCategory = false })
-    }
-    if (pickLife) {
-        PickerDialog("Срок службы", (LIFE_CHOICES + life).distinct(), ::lifeChoiceLabel, life, { life = it; pickLife = false }, { pickLife = false })
+        CategoryPickerDialog(category, { category = it; pickCategory = false }, { pickCategory = false })
     }
     if (pickDate) {
         DatePickDialog(date, onPick = { date = it; pickDate = false }, onDismiss = { pickDate = false })

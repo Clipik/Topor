@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import app.topor.App
 import app.topor.core.domain.Backup
+import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
 import app.topor.core.domain.DictEntry
 import app.topor.core.domain.Dictionary
@@ -16,12 +17,13 @@ import app.topor.core.domain.SEED
 import app.topor.core.domain.SubItem
 import app.topor.core.domain.TopUp
 import app.topor.core.domain.balance
-import app.topor.core.domain.categoryOf
+import app.topor.core.domain.categoryByKey
 import app.topor.core.domain.normalize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -46,21 +48,34 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
     /** Two screens may ask to post due payments at once; each payment must be written only once. */
     private val posting = Mutex()
 
-    val expenses: Flow<List<Expense>> = db.expenses().all().map { rows -> rows.map { it.toDomain() } }
+    /** The user's own categories; stored rows keep only the key, so every read looks the rest up here. */
+    val customCategories: Flow<List<Category>> = settings.customCategories
+
+    /** Built-in categories, then the user's own, as the pickers offer them. */
+    val categories: Flow<List<Category>> = customCategories.map { Category.entries + it }
+
+    suspend fun addCategory(c: Category) = settings.addCustomCategory(c)
+
+    val expenses: Flow<List<Expense>> = combine(db.expenses().all(), customCategories) { rows, cats -> rows.map { it.toDomain(cats) } }
     val topUps: Flow<List<TopUp>> = db.topUps().all().map { rows -> rows.map { it.toDomain() } }
 
     /** Seed vocabulary plus everything learned; learned entries win. */
-    val dictionary: Flow<Dictionary> = db.aliases().all().map { rows -> Dictionary(SEED + rows.map { it.toDomain() }) }
+    val dictionary: Flow<Dictionary> =
+        combine(db.aliases().all(), customCategories) { rows, cats -> Dictionary(SEED + rows.map { it.toDomain(cats) }) }
 
-    val recurring: Flow<List<Recurring>> = db.recurring().all().map { rows -> rows.map { it.toDomain() } }
+    val recurring: Flow<List<Recurring>> = combine(db.recurring().all(), customCategories) { rows, cats -> rows.map { it.toDomain(cats) } }
 
-    suspend fun recurring(id: Long): Recurring? = db.recurring().byId(id)?.toDomain()
+    suspend fun recurring(id: Long): Recurring? = db.recurring().byId(id)?.toDomain(customCategories.first())
 
-    /** Saves a new or changed payment and writes down anything already due. */
-    suspend fun saveRecurring(r: Recurring) {
-        if (r.id == 0L) db.recurring().insert(r.toRow()) else db.recurring().update(r.toRow())
+    /** Saves a new or changed payment and writes down anything already due; returns its id. */
+    suspend fun saveRecurring(r: Recurring): Long {
+        val id = if (r.id == 0L) db.recurring().insert(r.toRow()) else r.id.also { db.recurring().update(r.toRow()) }
         postDueRecurring(LocalDate.now())
+        return id
     }
+
+    /** Starts a payment whose first expense the caller has already written; nothing else is due yet. */
+    suspend fun startRecurring(r: Recurring): Long = db.recurring().insert(r.copy(id = 0).toRow())
 
     /** Expenses already written down for it stay in the history. */
     suspend fun deleteRecurring(id: Long) = db.recurring().delete(id)
@@ -69,8 +84,9 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
     suspend fun postDueRecurring(today: LocalDate) = posting.withLock {
         val rates = settings.rates.first()
         db.withTransaction {
+            val cats = customCategories.first()
             for (row in db.recurring().all().first()) {
-                val r = row.toDomain()
+                val r = row.toDomain(cats)
                 val due = r.due(today)
                 if (due.isEmpty()) continue
                 db.expenses().insertAll(due.map { r.expenseOn(it, rates).toRow() })
@@ -82,7 +98,7 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
     val pendingReceipts: Flow<List<PendingReceipt>> =
         db.pendingReceipts().all().map { rows -> rows.map { PendingReceipt(it.id, it.path, it.failed) } }
 
-    suspend fun expense(id: Long): Expense? = db.expenses().byId(id)?.toDomain()
+    suspend fun expense(id: Long): Expense? = db.expenses().byId(id)?.toDomain(customCategories.first())
 
     suspend fun addExpense(e: Expense): Long = db.expenses().insert(e.copy(id = 0).toRow())
 
@@ -130,10 +146,11 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
     suspend fun snapshot(): Backup = Backup(
         expenses = expenses.first(),
         topUps = topUps.first(),
-        dictionary = db.aliases().all().first().map { it.toDomain() },
+        dictionary = db.aliases().all().first().map { it.toDomain(customCategories.first()) },
         rates = settings.rates.first(),
         ratesDate = settings.ratesDate.first(),
         recurring = recurring.first(),
+        categories = customCategories.first().map { it.toDef() },
     )
 
     /** Replaces everything with the backup, all or nothing. */
@@ -148,6 +165,8 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
             db.aliases().upsertAll(b.dictionary.map { it.toRow() })
             db.recurring().insertAll(b.recurring.map { it.toRow() })
         }
+        // Copies made before own categories existed have none; then the ones here stay.
+        if (b.categories.isNotEmpty()) settings.setCustomCategories(b.categories)
         val rates = b.rates
         if (rates != null && rates.valid) settings.setRates(rates, b.ratesDate ?: LocalDate.now())
     }
@@ -165,7 +184,7 @@ private fun currency(name: String): Currency = Currency.entries.firstOrNull { it
 
 private fun date(text: String): LocalDate = runCatching { LocalDate.parse(text) }.getOrElse { LocalDate.now() }
 
-private fun ExpenseRow.toDomain() = Expense(
+private fun ExpenseRow.toDomain(cats: List<Category>) = Expense(
     id = id,
     date = date(date),
     amount = amount,
@@ -173,7 +192,7 @@ private fun ExpenseRow.toDomain() = Expense(
     rates = rates(usdRub, usdThb),
     title = title,
     item = item,
-    category = categoryOf(category),
+    category = categoryByKey(category, cats),
     lifeMonths = lifeMonths,
     resolved = resolved,
     subItems = runCatching { json.decodeFromString(subItemsSerializer, subItems) }.getOrDefault(emptyList()),
@@ -200,12 +219,12 @@ private fun TopUpRow.toDomain() = TopUp(id, date(date), amount, currency(currenc
 
 private fun TopUp.toRow() = TopUpRow(id, date.toString(), amount, currency.name, rates?.usdRub, rates?.usdThb)
 
-private fun RecurringRow.toDomain() = Recurring(
+private fun RecurringRow.toDomain(cats: List<Category>) = Recurring(
     id = id,
     title = title,
     amount = amount,
     currency = currency(currency),
-    category = categoryOf(category),
+    category = categoryByKey(category, cats),
     period = Period.entries.firstOrNull { it.name == period } ?: Period.MONTH,
     start = date(start),
     posted = posted,
@@ -213,6 +232,6 @@ private fun RecurringRow.toDomain() = Recurring(
 
 private fun Recurring.toRow() = RecurringRow(id, title, amount, currency.name, category.name, period.name, start.toString(), posted)
 
-private fun AliasRow.toDomain() = DictEntry(key, item, categoryOf(category), lifeMonths)
+private fun AliasRow.toDomain(cats: List<Category>) = DictEntry(key, item, categoryByKey(category, cats), lifeMonths)
 
 private fun DictEntry.toRow() = AliasRow(key, item, category.name, lifeMonths)

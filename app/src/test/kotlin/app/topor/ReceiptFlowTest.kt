@@ -109,7 +109,7 @@ class ReceiptFlowTest {
         assertTrue(expenses().isEmpty())
     }
 
-    @Test fun expenseEnteredOfflineIsCategorizedLaterAndLifeIsOnlySuggested() {
+    @Test fun expenseEnteredOfflineIsCategorizedLaterWithoutServiceLife() {
         server.enqueue(reply("""{"item":"сапборд","category":"развлечения","life_months":48}"""))
         runBlocking {
             repo.addExpense(
@@ -121,8 +121,8 @@ class ReceiptFlowTest {
         assertEquals("сапборд", e.item)
         assertEquals(Category.FUN, e.category)
         assertTrue(e.resolved)
-        assertNull("life is applied only when the user agrees", e.lifeMonths)
-        assertEquals(48, e.suggestedLife)
+        assertNull("service life is no longer kept", e.lifeMonths)
+        assertNull(e.suggestedLife)
         // The word is remembered: next time no model is needed.
         assertEquals("сапборд", runBlocking { repo.dictionary.first() }.exact("доска для сапа")?.item)
     }

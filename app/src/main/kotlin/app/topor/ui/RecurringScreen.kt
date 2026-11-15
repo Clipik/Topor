@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -89,6 +90,8 @@ private fun RecurringRow(r: Recurring, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        CategoryIcon(r.category, size = 36.dp)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(r.title, color = ToporColors.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -118,7 +121,6 @@ fun RecurringEditScreen(id: Long, onBack: () -> Unit) {
     var date by remember { mutableStateOf(LocalDate.now()) }
 
     var pickCategory by remember { mutableStateOf(false) }
-    var pickPeriod by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -158,9 +160,12 @@ fun RecurringEditScreen(id: Long, onBack: () -> Unit) {
                 keyboardType = KeyboardType.Decimal,
                 trailing = { CurrencyToggle(currency, onClick = { currency = currency.next() }) },
             )
-            Choice("Как часто", period.title) { pickPeriod = true }
+            Column {
+                Text("Как часто", color = ToporColors.textDim, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                PeriodSlider(period, onChange = { period = it })
+            }
             Choice(if (existing == null) "Первый платёж" else "Следующий платёж", date.numeric()) { pickDate = true }
-            Choice("Категория", category.title) { pickCategory = true }
+            CategoryChoice(category) { pickCategory = true }
             Text(
                 if (date <= LocalDate.now()) {
                     "Платёж на эту дату запишется сразу, дальше — сам в свой день."
@@ -204,11 +209,8 @@ fun RecurringEditScreen(id: Long, onBack: () -> Unit) {
         }
     }
 
-    if (pickPeriod) {
-        PickerDialog("Как часто", Period.entries.toList(), { it.title }, period, { period = it; pickPeriod = false }, { pickPeriod = false })
-    }
     if (pickCategory) {
-        PickerDialog("Категория", CATEGORY_CHOICES, { it.title }, category, { category = it; pickCategory = false }, { pickCategory = false })
+        CategoryPickerDialog(category, { category = it; pickCategory = false }, { pickCategory = false })
     }
     if (pickDate) {
         DatePickDialog(date, onPick = { date = it; pickDate = false }, onDismiss = { pickDate = false })

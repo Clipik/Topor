@@ -28,16 +28,16 @@ class Resolver(private val repo: Repository) {
                 val known = dictionary.resolve(e.title)
                 if (known != null) {
                     repo.updateExpense(
-                        e.copy(item = known.item, category = known.category, resolved = true, suggestedLife = known.lifeMonths.takeIf { e.lifeMonths == null }),
+                        e.copy(item = known.item, category = known.category, resolved = true),
                     )
                     continue
                 }
                 val result = withContext(Dispatchers.IO) { client.classify(e.title, dictionary.items) }
                 val c = (result as? LlmResult.Ok)?.value ?: return
                 repo.updateExpense(
-                    e.copy(item = c.item, category = c.category, resolved = true, suggestedLife = c.lifeMonths.takeIf { e.lifeMonths == null }),
+                    e.copy(item = c.item, category = c.category, resolved = true),
                 )
-                repo.learn(DictEntry(normalize(e.title), c.item, c.category, c.lifeMonths))
+                repo.learn(DictEntry(normalize(e.title), c.item, c.category))
             }
         } finally {
             lock.unlock()

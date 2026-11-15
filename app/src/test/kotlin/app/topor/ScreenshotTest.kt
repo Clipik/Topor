@@ -3,6 +3,7 @@ package app.topor
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -147,5 +148,43 @@ class ScreenshotTest {
         java.io.File("build/screens/4b-receipt-source.png").outputStream().use {
             rule.onNode(androidx.compose.ui.test.isDialog()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
+    }
+}
+
+/** A scenario of its own: each needs the app just installed. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], qualifiers = "w393dp-h851dp-420dpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NewEntryScreenshotTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private val repo get() = ApplicationProvider.getApplicationContext<App>().repository
+    private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        val dir = File("build/screens").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use {
+            rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    private fun open(menuItem: String) {
+        rule.onNodeWithContentDescription("Меню").performClick()
+        rule.onNodeWithText(menuItem).performClick()
+    }
+
+    @Test fun renderRecurringSwitch() {
+        runBlocking { repo.settings.setRates(Rates(92.0, 34.5), LocalDate.now()) }
+        rule.waitUntil(10_000) { !shown("Задайте курс валют") }
+        rule.onNode(hasSetTextAction()).performTextInput("599")
+        rule.onNodeWithContentDescription("Далее").performClick()
+        rule.waitUntil(10_000) { shown("Постоянная трата") }
+        rule.onNode(hasSetTextAction()).performTextInput("интернет")
+        rule.waitUntil(10_000) { shown("связь") }
+        rule.onNodeWithText("Постоянная трата").performClick()
+        rule.waitUntil(10_000) { shown("каждый месяц") }
+        shot("3b-what-recurring")
+
     }
 }

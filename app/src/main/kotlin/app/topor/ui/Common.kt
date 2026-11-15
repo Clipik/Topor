@@ -45,7 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -95,15 +94,6 @@ fun plural(n: Int, one: String, few: String, many: String): String {
         else -> many
     }
 }
-
-/** "6 мес.", "1 год", "5 лет". */
-fun lifeLabel(months: Int): String =
-    if (months % 12 == 0) (months / 12).let { "$it ${plural(it, "год", "года", "лет")}" } else "$months мес."
-
-/** Service-life choices offered in pickers, in months; null means "not a durable purchase". */
-val LIFE_CHOICES: List<Int?> = listOf(null, 6, 12, 24, 36, 60, 84, 120)
-
-fun lifeChoiceLabel(months: Int?): String = months?.let(::lifeLabel) ?: "без срока службы"
 
 fun Currency.next(): Currency = Currency.entries[(ordinal + 1) % Currency.entries.size]
 
@@ -346,8 +336,6 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
         },
     )
 }
-
-val CATEGORY_CHOICES: List<Category> = Category.entries.toList()
 
 @Composable
 fun RowSpaced(modifier: Modifier = Modifier, content: @Composable () -> Unit) {

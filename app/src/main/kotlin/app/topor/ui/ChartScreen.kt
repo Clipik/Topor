@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -149,12 +150,14 @@ fun ChartScreen(onBack: () -> Unit, onSettings: () -> Unit) {
                 for ((category, value) in categories) {
                     val share = if (total > 0) (value / total).toFloat().coerceIn(0f, 1f) else 0f
                     Column(Modifier.padding(vertical = 6.dp)) {
-                        Row(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            CategoryIcon(category, size = 28.dp)
+                            Spacer(Modifier.width(10.dp))
                             Text(category.title, color = ToporColors.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
                             Text("${money(value, currency)} · ${(share * 100).toInt()}%", color = ToporColors.textDim, fontSize = 15.sp)
                         }
                         Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(ToporColors.surface)) {
-                            Box(Modifier.fillMaxWidth(share).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(ToporColors.textDim))
+                            Box(Modifier.fillMaxWidth(share).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(category.tint))
                         }
                     }
                 }

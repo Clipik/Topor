@@ -1,15 +1,15 @@
 package app.topor.core.domain
 
-import app.topor.core.domain.Category.CLOTHES
-import app.topor.core.domain.Category.FOOD_OUT
-import app.topor.core.domain.Category.FUN
-import app.topor.core.domain.Category.GROCERIES
-import app.topor.core.domain.Category.HEALTH
-import app.topor.core.domain.Category.HOUSING
-import app.topor.core.domain.Category.OTHER
-import app.topor.core.domain.Category.TECH
-import app.topor.core.domain.Category.TELECOM
-import app.topor.core.domain.Category.TRANSPORT
+import app.topor.core.domain.Category.Companion.CLOTHES
+import app.topor.core.domain.Category.Companion.FOOD_OUT
+import app.topor.core.domain.Category.Companion.FUN
+import app.topor.core.domain.Category.Companion.GROCERIES
+import app.topor.core.domain.Category.Companion.HEALTH
+import app.topor.core.domain.Category.Companion.HOUSING
+import app.topor.core.domain.Category.Companion.OTHER
+import app.topor.core.domain.Category.Companion.TECH
+import app.topor.core.domain.Category.Companion.TELECOM
+import app.topor.core.domain.Category.Companion.TRANSPORT
 import kotlinx.serialization.Serializable
 
 /** One synonym: normalized [key] → canonical [item] → [category], with an optional service life. */

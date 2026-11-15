@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.withTransaction
 import app.topor.App
+import app.topor.core.bank.Bank
+import app.topor.core.bank.BankSpend
+import app.topor.core.bank.SpendSource
+import app.topor.core.bank.looksEntered
+import app.topor.core.bank.merchantKey
+import app.topor.core.bank.sameSpend
 import app.topor.core.domain.Backup
 import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
@@ -34,6 +40,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlin.math.abs
 
 data class PendingReceipt(val id: Long, val path: String, val failed: Boolean)
@@ -127,6 +134,102 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
         if (key.isNotEmpty()) db.aliases().upsert(entry.copy(key = key).toRow())
     }
 
+    // --- Bank spends ---
+
+    /** Bank spends told lately, so a push and an SMS about one purchase count once even after it left the inbox. */
+    private val recentSpends = ArrayDeque<BankSpend>()
+    private val intakeLock = Mutex()
+
+    val inbox: Flow<List<InboxItem>> = combine(db.inbox().all(), customCategories) { rows, cats -> rows.map { it.toDomain(cats) } }
+
+    val autoMerchants: Flow<Set<String>> = db.autoMerchants().all().map { rows -> rows.map { it.key }.toSet() }
+
+    suspend fun setAutoMerchant(key: String, on: Boolean) {
+        if (on) db.autoMerchants().add(AutoMerchantRow(key)) else db.autoMerchants().remove(key)
+    }
+
+    /**
+     * Takes a spend read from a bank message: drops it when the same purchase was already told, adds it
+     * straight to the ledger for a shop the user chose, and otherwise leaves it in the inbox.
+     */
+    suspend fun intake(spend: BankSpend, source: SpendSource, text: String): Intake = intakeLock.withLock {
+        val now = spend.time
+        recentSpends.removeAll { java.time.Duration.between(it.time, now).abs() > RECENT_WINDOW }
+        val waiting = inbox.first().mapNotNull { it.spend }
+        if ((waiting + recentSpends).any { sameSpend(it, spend) }) return@withLock Intake.DUPLICATE
+        recentSpends.addLast(spend)
+
+        val known = dictionary.first().resolve(merchantKey(spend.merchant))
+        val ledger = expenses.first()
+        val maybeDup = looksEntered(spend, ledger)
+        val category = known?.category ?: Category.NONE
+        if (!spend.transfer && !maybeDup && known != null && merchantKey(spend.merchant) in autoMerchants.first()) {
+            db.expenses().insert(bankExpense(spend, known.item, category, resolved = true).toRow())
+            return@withLock Intake.AUTO_ADDED
+        }
+        db.inbox().insert(
+            InboxRow(
+                source = source.name, bank = spend.bank.name, text = text, time = spend.time.toString(),
+                amount = spend.amount, currency = spend.currency.name, merchant = spend.merchant, card = spend.card,
+                transfer = spend.transfer, item = known?.item ?: spend.merchant, category = category.name,
+                resolved = known != null, maybeDup = maybeDup,
+            ),
+        )
+        Intake.INBOX
+    }
+
+    /** A message that says money went out but could not be read: kept as is for the user to fill in. */
+    suspend fun intakeUnparsed(bank: Bank, source: SpendSource, text: String, time: LocalDateTime) {
+        db.inbox().insert(
+            InboxRow(
+                source = source.name, bank = bank.name, text = text, time = time.toString(), amount = null,
+                currency = Currency.RUB.name, merchant = "", card = null, transfer = false, item = "",
+                category = Category.NONE.name, resolved = false, maybeDup = false,
+            ),
+        )
+    }
+
+    suspend fun updateInboxGuess(id: Long, item: String, category: Category) {
+        val row = db.inbox().byId(id) ?: return
+        db.inbox().update(row.copy(item = item, category = category.name, resolved = true))
+    }
+
+    /** Moves a card into the ledger, as it is or as the user [edited] it, and remembers the shop. */
+    suspend fun acceptInbox(id: Long, edited: Expense? = null) {
+        val cats = customCategories.first()
+        db.withTransaction {
+            val card = db.inbox().byId(id)?.toDomain(cats) ?: return@withTransaction
+            val expense = edited?.copy(id = 0, source = ExpenseSource.BANK)
+                ?: card.spend?.let { bankExpense(it, card.item, card.category, card.resolved) }
+                ?: return@withTransaction
+            db.expenses().insert(expense.toRow())
+            db.inbox().delete(id)
+            val key = merchantKey(card.merchant.ifEmpty { expense.title })
+            if (expense.category != Category.NONE && key.isNotEmpty()) {
+                db.aliases().upsert(DictEntry(key, expense.item, expense.category).toRow())
+            }
+        }
+    }
+
+    /** Accepts every card that was read; unread ones stay for the user. */
+    suspend fun acceptAllInbox() {
+        for (card in inbox.first()) if (card.amount != null) acceptInbox(card.id)
+    }
+
+    suspend fun dismissInbox(id: Long) = db.inbox().delete(id)
+
+    private suspend fun bankExpense(s: BankSpend, item: String, category: Category, resolved: Boolean) = Expense(
+        date = s.time.toLocalDate(),
+        amount = s.amount,
+        currency = s.currency,
+        rates = settings.rates.first(),
+        title = s.merchant,
+        item = item.ifEmpty { s.merchant },
+        category = category,
+        resolved = resolved,
+        source = ExpenseSource.BANK,
+    )
+
     suspend fun enqueueReceipt(jpeg: ByteArray): Long = withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, "receipts").apply { mkdirs() }
         val file = File(dir, "r${System.currentTimeMillis()}.jpg")
@@ -177,6 +280,9 @@ val Context.repo: Repository get() = (applicationContext as App).repository
 
 private val subItemsSerializer = ListSerializer(SubItem.serializer())
 private val json = Json { ignoreUnknownKeys = true }
+
+/** How long a told bank spend is remembered for spotting the same one again. */
+private val RECENT_WINDOW: java.time.Duration = java.time.Duration.ofMinutes(10)
 
 private fun rates(usdRub: Double?, usdThb: Double?): Rates? =
     if (usdRub != null && usdThb != null) Rates(usdRub, usdThb) else null

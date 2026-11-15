@@ -11,6 +11,7 @@ enum class Bank(val title: String) {
     OZON("Озон Банк"),
     YANDEX("Яндекс Банк"),
     SOVCOM("Совкомбанк"),
+    BCS("БКС Банк"),
 }
 
 enum class SpendSource { PUSH, SMS }
@@ -24,6 +25,10 @@ private val PACKAGES: Map<String, Bank> = mapOf(
     "com.idamob.tinkoff.android" to Bank.TBANK,
     "ru.alfabank.mobile.android" to Bank.ALFA,
     "ru.vtb24.mobilebanking.android" to Bank.VTB,
+    "ru.ozon.fintech.finance" to Bank.OZON,
+    // Ozon Bank also tells card spends through the main Ozon app.
+    "ru.ozon.app.android" to Bank.OZON,
+    "ru.bcs.bcsbank" to Bank.BCS,
 )
 
 /** SMS sender names, compared without case. */
@@ -39,7 +44,13 @@ private val SENDERS: Map<String, Bank> = mapOf(
     "vtb24" to Bank.VTB,
     "gazprombank" to Bank.GAZPROM,
     "raiffeisen" to Bank.RAIFFEISEN,
+    "ozon" to Bank.OZON,
     "ozonbank" to Bank.OZON,
+    "ozon bank" to Bank.OZON,
+    "bcs" to Bank.BCS,
+    "bcsbank" to Bank.BCS,
+    "bcs bank" to Bank.BCS,
+    "bcs-bank" to Bank.BCS,
     "yandexbank" to Bank.YANDEX,
     "sovcombank" to Bank.SOVCOM,
     "halva" to Bank.SOVCOM,

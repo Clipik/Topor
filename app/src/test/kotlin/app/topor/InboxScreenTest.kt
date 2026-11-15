@@ -104,7 +104,7 @@ class InboxScreenTest {
 
     @Test fun autoSwitchRemembersTheShop() {
         twoCardsAndOpen()
-        rule.onAllNodes(hasContentDescription("Добавлять сами"))[0].performClick()
+        rule.onAllNodes(hasContentDescription("Добавлять без подтверждения"))[0].performClick()
         rule.waitUntil(5_000) { runBlocking { repo.autoMerchants.first() } == setOf("pyaterochka") }
     }
 }

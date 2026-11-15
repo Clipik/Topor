@@ -99,6 +99,16 @@ class BankParseTest {
         ).forEach { assertEquals(it, BankParse.NotSpend, parseBankMessage(Bank.SBER, it, t)) }
     }
 
+    @Test fun shopPushesFromTheOzonAppAreNotSpends() {
+        listOf(
+            "Оплатите заказ 1 500 ₽ до 18:00, иначе он отменится",
+            "Ваш заказ на 2 300 ₽ оплачен и передан в доставку",
+            "Скидка 30% на всё — оплата 500 ₽ картой Ozon",
+            "Промокод на 300 ₽ к покупке от 1 500 ₽",
+        ).forEach { assertEquals(it, BankParse.NotSpend, parseBankMessage(Bank.OZON, it, t)) }
+        assertEquals(500.0, spend(Bank.OZON, "Покупка 500 ₽ OZON.RU, карта *1234").amount, 0.001)
+    }
+
     @Test fun shopNameWithCodeInsideIsStillASpend() {
         assertEquals("КОДЕКС", spend(Bank.SBER, "Покупка 500р КОДЕКС").merchant)
     }
@@ -119,5 +129,12 @@ class BankParseTest {
         assertEquals(Bank.TBANK, bankBySmsSender("T-Bank"))
         assertEquals(Bank.ALFA, bankBySmsSender("Alfa-Bank"))
         assertNull(bankBySmsSender("+79001234567"))
+        assertEquals(Bank.OZON, bankByPackage("ru.ozon.fintech.finance"))
+        assertEquals(Bank.OZON, bankByPackage("ru.ozon.app.android"))
+        assertEquals(Bank.BCS, bankByPackage("ru.bcs.bcsbank"))
+        assertEquals(Bank.OZON, bankBySmsSender("Ozon"))
+        assertEquals(Bank.OZON, bankBySmsSender("OzonBank"))
+        assertEquals(Bank.BCS, bankBySmsSender("BCS Bank"))
+        assertEquals(Bank.BCS, bankBySmsSender("BCS"))
     }
 }

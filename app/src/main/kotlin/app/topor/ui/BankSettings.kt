@@ -90,7 +90,7 @@ fun BankSettingsSection() {
         )
         PrimaryButton("Сведения о приложении", accent = false, onClick = { BankAccess.openAppDetails(context) })
         if (auto.isNotEmpty()) {
-            Text("Добавляются сами", color = ToporColors.textDim, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+            Text("Добавляются без подтверждения", color = ToporColors.textDim, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
             for (key in auto) {
                 Notice(key, onDismiss = { scope.launch { repo.setAutoMerchant(key, false) } }, dismissDescription = "Убрать $key")
             }

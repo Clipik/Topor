@@ -126,12 +126,13 @@ private fun InboxCard(card: InboxItem, auto: Boolean, onOpen: () -> Unit, onAcce
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!unread && !card.transfer) {
-                Text("добавлять сами", color = ToporColors.textDim, fontSize = 13.sp)
+                // Takes what room is left and wraps on narrow phones.
+                Text("Добавлять без подтверждения", color = ToporColors.textDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = auto,
                     onCheckedChange = onAuto,
-                    modifier = Modifier.semantics { contentDescription = "Добавлять сами" },
+                    modifier = Modifier.semantics { contentDescription = "Добавлять без подтверждения" },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = ToporColors.bg,
                         checkedTrackColor = ToporColors.accent,
@@ -140,8 +141,10 @@ private fun InboxCard(card: InboxItem, auto: Boolean, onOpen: () -> Unit, onAcce
                         uncheckedBorderColor = ToporColors.surfaceHigh,
                     ),
                 )
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Spacer(Modifier.weight(1f))
             }
-            Spacer(Modifier.weight(1f))
             CircleButton(Icons.Close, onClick = onDismiss, size = 44.dp, description = "Отклонить")
             if (!unread && card.maybeDup) {
                 Spacer(Modifier.width(6.dp))

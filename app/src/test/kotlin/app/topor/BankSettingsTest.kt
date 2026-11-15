@@ -44,6 +44,7 @@ class BankSettingsTest {
         runBlocking { app.repository.setAutoMerchant("pyaterochka", true) }
         rule.setContent { BankSettingsSection() }
         rule.waitUntil(5_000) { shown("pyaterochka") }
+        assertTrue(shown("Добавляются без подтверждения"))
         rule.onNodeWithContentDescription("Убрать pyaterochka").performClick()
         rule.waitUntil(5_000) { runBlocking { app.repository.autoMerchants.first() }.isEmpty() }
     }

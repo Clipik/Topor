@@ -10,6 +10,7 @@ import app.topor.core.domain.Category
 import app.topor.core.llm.Provider
 import app.topor.data.LlmFields
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -84,6 +85,24 @@ class BankIntakeTest {
         useServer()
         server.enqueue(reply("""{"spend": true, "amount": 100, "currency": "RUB", "merchant": "Магнит", "transfer": false}"""))
         app.bankIntake.handle(Bank.VTB, SpendSource.PUSH, "Списание по счёту на сумму сто рублей Магнит", t)
+        val card = inbox().single()
+        assertEquals(100.0, card.amount!!, 0.001)
+        assertEquals("Магнит", card.merchant)
+    }
+
+    @Test fun unreadIsSavedBeforeTheModelAnswers() = runBlocking {
+        useServer()
+        server.enqueue(
+            reply("""{"spend": true, "amount": 100, "currency": "RUB", "merchant": "Магнит", "transfer": false}""")
+                .setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS),
+        )
+        val saved = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val job = launch(kotlinx.coroutines.Dispatchers.IO) {
+            app.bankIntake.handle(Bank.VTB, SpendSource.SMS, "Списание по счёту на сумму сто рублей Магнит", t) { saved.complete(Unit) }
+        }
+        kotlinx.coroutines.withTimeout(1_500) { saved.await() }
+        assertNull(inbox().single().amount)
+        job.join()
         val card = inbox().single()
         assertEquals(100.0, card.amount!!, 0.001)
         assertEquals("Магнит", card.merchant)

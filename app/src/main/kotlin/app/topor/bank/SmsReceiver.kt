@@ -23,12 +23,26 @@ class SmsReceiver : BroadcastReceiver() {
         val bankTexts = joinSmsParts(parts).mapNotNull { (sender, text) -> bankBySmsSender(sender)?.let { it to text } }
         if (bankTexts.isEmpty()) return
         val app = context.applicationContext as App
+        // Android allows a receiver only seconds; it is let go once every message is stored,
+        // and a slow model call goes on without holding it.
         val pending = goAsync()
-        app.repository.background.launch {
-            try {
-                for ((bank, text) in bankTexts) app.bankIntake.handle(bank, SpendSource.SMS, text, time)
-            } finally {
-                pending.finish()
+        val left = java.util.concurrent.atomic.AtomicInteger(bankTexts.size)
+        val released = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun release() {
+            if (released.compareAndSet(false, true)) pending.finish()
+        }
+        for ((bank, text) in bankTexts) {
+            val done = java.util.concurrent.atomic.AtomicBoolean(false)
+            // Counts this message once, whether it was stored or failed on the way.
+            fun settle() {
+                if (done.compareAndSet(false, true) && left.decrementAndGet() == 0) release()
+            }
+            app.repository.background.launch {
+                try {
+                    app.bankIntake.handle(bank, SpendSource.SMS, text, time, ::settle)
+                } finally {
+                    settle()
+                }
             }
         }
     }

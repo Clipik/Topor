@@ -40,7 +40,11 @@ data class Expense(
     val subItems: List<SubItem> = emptyList(),
     /** A service life proposed after the fact (offline entry resolved later); applied only when the user agrees. */
     val suggestedLife: Int? = null,
+    /** Typed in, caught from a bank message, or carried over from another app. */
+    val source: ExpenseSource = ExpenseSource.MANUAL,
 )
+
+enum class ExpenseSource { MANUAL, BANK, IMPORT }
 
 @Serializable
 data class TopUp(

@@ -1,5 +1,6 @@
 package app.topor.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -29,6 +30,8 @@ data class ExpenseRow(
     /** Receipt lines as a JSON array; empty array for ordinary expenses. */
     val subItems: String,
     val suggestedLife: Int?,
+    /** [app.topor.core.domain.ExpenseSource] name. */
+    @ColumnInfo(defaultValue = "MANUAL") val source: String = "MANUAL",
 )
 
 @Entity(tableName = "alias")
@@ -69,6 +72,60 @@ data class PendingReceiptRow(
     val path: String,
     val failed: Boolean = false,
 )
+
+/** A spend caught from a bank message, waiting to be accepted. [amount] is null when the text could not be read. */
+@Entity(tableName = "inbox")
+data class InboxRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val source: String,
+    val bank: String,
+    val text: String,
+    /** ISO local date-time of the purchase. */
+    val time: String,
+    val amount: Double?,
+    val currency: String,
+    val merchant: String,
+    val card: String?,
+    val transfer: Boolean,
+    val item: String,
+    val category: String,
+    val resolved: Boolean,
+    val maybeDup: Boolean,
+)
+
+/** A shop whose bank spends go straight into the ledger. */
+@Entity(tableName = "auto_merchant")
+data class AutoMerchantRow(@PrimaryKey val key: String)
+
+@Dao
+interface InboxDao {
+    @Query("SELECT * FROM inbox ORDER BY time DESC, id DESC")
+    fun all(): Flow<List<InboxRow>>
+
+    @Query("SELECT * FROM inbox WHERE id = :id")
+    suspend fun byId(id: Long): InboxRow?
+
+    @Insert
+    suspend fun insert(row: InboxRow): Long
+
+    @Update
+    suspend fun update(row: InboxRow)
+
+    @Query("DELETE FROM inbox WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface AutoMerchantDao {
+    @Query("SELECT * FROM auto_merchant ORDER BY `key`")
+    fun all(): Flow<List<AutoMerchantRow>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun add(row: AutoMerchantRow)
+
+    @Query("DELETE FROM auto_merchant WHERE `key` = :key")
+    suspend fun remove(key: String)
+}
 
 @Dao
 interface ExpenseDao {
@@ -167,8 +224,11 @@ interface RecurringDao {
 }
 
 @Database(
-    entities = [ExpenseRow::class, AliasRow::class, TopUpRow::class, PendingReceiptRow::class, RecurringRow::class],
-    version = 2,
+    entities = [
+        ExpenseRow::class, AliasRow::class, TopUpRow::class, PendingReceiptRow::class, RecurringRow::class,
+        InboxRow::class, AutoMerchantRow::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 abstract class Db : RoomDatabase() {
@@ -177,6 +237,8 @@ abstract class Db : RoomDatabase() {
     abstract fun topUps(): TopUpDao
     abstract fun pendingReceipts(): PendingReceiptDao
     abstract fun recurring(): RecurringDao
+    abstract fun inbox(): InboxDao
+    abstract fun autoMerchants(): AutoMerchantDao
 }
 
 /** Version 2 adds recurring payments; nothing else changes. */
@@ -187,5 +249,19 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
                 "`amount` REAL NOT NULL, `currency` TEXT NOT NULL, `category` TEXT NOT NULL, `period` TEXT NOT NULL, " +
                 "`start` TEXT NOT NULL, `posted` INTEGER NOT NULL)",
         )
+    }
+}
+
+/** Version 3 adds bank capture: where each expense came from, the inbox, and shops added without asking. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `expense` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'MANUAL'")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `inbox` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `source` TEXT NOT NULL, " +
+                "`bank` TEXT NOT NULL, `text` TEXT NOT NULL, `time` TEXT NOT NULL, `amount` REAL, `currency` TEXT NOT NULL, " +
+                "`merchant` TEXT NOT NULL, `card` TEXT, `transfer` INTEGER NOT NULL, `item` TEXT NOT NULL, `category` TEXT NOT NULL, " +
+                "`resolved` INTEGER NOT NULL, `maybeDup` INTEGER NOT NULL)",
+        )
+        db.execSQL("CREATE TABLE IF NOT EXISTS `auto_merchant` (`key` TEXT NOT NULL, PRIMARY KEY(`key`))")
     }
 }

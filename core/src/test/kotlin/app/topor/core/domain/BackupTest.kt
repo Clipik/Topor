@@ -16,7 +16,7 @@ class BackupTest {
                 title = "Big C", item = "big c", category = Category.GROCERIES,
                 subItems = listOf(SubItem("свёкла", 1.0, 40.0), SubItem("ручка шариковая", 1.0, 12.5)),
             ),
-            Expense(date = day, amount = 1826.0, currency = Currency.USD, rates = null, title = "ноутбук", item = "ноутбук", category = Category.TECH, lifeMonths = 60, resolved = false, suggestedLife = 48),
+            Expense(date = day, amount = 1826.0, currency = Currency.USD, rates = null, title = "ноутбук", item = "ноутбук", category = Category.TECH, lifeMonths = 60, resolved = false, suggestedLife = 48, source = ExpenseSource.BANK),
         ),
         topUps = listOf(TopUp(id = 1, date = day, amount = 3000.0, currency = Currency.USD, rates = r)),
         dictionary = listOf(DictEntry("сапборд", "сапборд", Category.FUN, 48)),
@@ -29,6 +29,12 @@ class BackupTest {
         val json = encodeBackup(sample.copy(recurring = emptyList())).replace(Regex(""",\s*"recurring": \[\s*]"""), "")
         assertNull(Regex("recurring").find(json))
         assertEquals(sample.copy(recurring = emptyList()), decodeBackup(json))
+    }
+
+    @Test fun oldBackupReadsAsManual() {
+        val json = encodeBackup(sample).replace(Regex(""",\s*"source": "[A-Z]+""""), "")
+        assertNull(Regex("\"source\"").find(json))
+        assertEquals(listOf(ExpenseSource.MANUAL, ExpenseSource.MANUAL), decodeBackup(json)!!.expenses.map { it.source })
     }
 
     @Test fun roundTripKeepsEverything() {

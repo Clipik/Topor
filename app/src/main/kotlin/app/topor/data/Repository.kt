@@ -10,6 +10,7 @@ import app.topor.core.domain.Currency
 import app.topor.core.domain.DictEntry
 import app.topor.core.domain.Dictionary
 import app.topor.core.domain.Expense
+import app.topor.core.domain.ExpenseSource
 import app.topor.core.domain.Period
 import app.topor.core.domain.Rates
 import app.topor.core.domain.Recurring
@@ -39,7 +40,7 @@ data class PendingReceipt(val id: Long, val path: String, val failed: Boolean)
 
 /** The only door between the screens and stored data. */
 class Repository(private val context: Context, secrets: Secrets = KeystoreSecrets()) {
-    private val db = Room.databaseBuilder(context, Db::class.java, "topor.db").addMigrations(MIGRATION_1_2).build()
+    private val db = Room.databaseBuilder(context, Db::class.java, "topor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     val settings = Settings(context, secrets)
 
     /** For writes that must finish even after the screen that started them is gone. */
@@ -197,6 +198,7 @@ private fun ExpenseRow.toDomain(cats: List<Category>) = Expense(
     resolved = resolved,
     subItems = runCatching { json.decodeFromString(subItemsSerializer, subItems) }.getOrDefault(emptyList()),
     suggestedLife = suggestedLife,
+    source = ExpenseSource.entries.firstOrNull { it.name == source } ?: ExpenseSource.MANUAL,
 )
 
 private fun Expense.toRow() = ExpenseRow(
@@ -213,6 +215,7 @@ private fun Expense.toRow() = ExpenseRow(
     resolved = resolved,
     subItems = json.encodeToString(subItemsSerializer, subItems),
     suggestedLife = suggestedLife,
+    source = source.name,
 )
 
 private fun TopUpRow.toDomain() = TopUp(id, date(date), amount, currency(currency), rates(usdRub, usdThb))

@@ -1,5 +1,7 @@
 package app.topor.core.llm
 
+import app.topor.core.bank.Bank
+import app.topor.core.bank.BankSpend
 import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Receipt
@@ -12,6 +14,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 data class Classification(val item: String, val category: Category, val lifeMonths: Int?)
 
@@ -81,4 +84,16 @@ fun parseReceipt(content: String): Receipt? {
         total = total,
         items = items,
     )
+}
+
+/** A model's reading of a bank message: Ok(null) when it is not a spend, Fail when the reply makes no sense. */
+fun parseBankReply(content: String, bank: Bank, time: LocalDateTime): LlmResult<BankSpend?> {
+    val o = parseObject(content) ?: return LlmResult.Fail("Модель ответила не в том формате")
+    val spend = o["spend"].text()?.lowercase() ?: return LlmResult.Fail("Модель ответила не в том формате")
+    if (spend != "true") return LlmResult.Ok(null)
+    val amount = o["amount"].number()?.takeIf { it > 0 } ?: return LlmResult.Fail("Модель не нашла сумму")
+    val code = o["currency"].text()?.uppercase() ?: "RUB"
+    val currency = Currency.entries.firstOrNull { it.name == code } ?: return LlmResult.Fail("Валюта $code не поддерживается")
+    val transfer = o["transfer"].text()?.lowercase() == "true"
+    return LlmResult.Ok(BankSpend(amount, currency, o["merchant"].text() ?: "", null, time, bank, transfer))
 }

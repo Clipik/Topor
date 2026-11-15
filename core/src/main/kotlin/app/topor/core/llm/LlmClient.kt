@@ -1,8 +1,11 @@
 package app.topor.core.llm
 
+import app.topor.core.bank.Bank
+import app.topor.core.bank.BankSpend
 import app.topor.core.domain.Category
 import app.topor.core.domain.Receipt
 import okhttp3.OkHttpClient
+import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 /**
@@ -68,8 +71,25 @@ class LlmClient(
             is LlmResult.Fail -> r
         }
 
+    /** Reads a bank message the built-in rules could not: Ok(null) when it is not a spend. */
+    fun readBankMessage(bank: Bank, text: String, time: LocalDateTime): LlmResult<BankSpend?> =
+        when (val r = backend.ask(bankPrompt(text))) {
+            is LlmResult.Ok -> parseBankReply(r.value, bank, time)
+            is LlmResult.Fail -> r
+        }
+
     fun listModels(): LlmResult<List<ModelOption>> = backend.listModels()
 }
+
+private fun bankPrompt(text: String): String = """
+    Это уведомление российского банка: "$text".
+    Определи, ушли ли деньги со счёта или карты пользователя (покупка, оплата, списание, перевод другому человеку).
+    Поступления, возвраты, отмены, отказы, коды подтверждения и реклама — не списание.
+
+    Ответь только JSON-объектом без пояснений:
+    {"spend": true, "amount": 0.0, "currency": "RUB, USD или THB", "merchant": "кому или где заплатили", "transfer": false}
+    transfer: true, если это перевод человеку. Если это не списание — {"spend": false}.
+""".trimIndent()
 
 private fun classifyPrompt(text: String, knownItems: List<String>): String {
     val categories = Category.entries.filter { it != Category.NONE }.joinToString(", ") { it.title }

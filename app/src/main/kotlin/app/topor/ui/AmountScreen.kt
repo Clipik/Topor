@@ -86,6 +86,7 @@ fun AmountScreen(
     val ratesDate by repo.settings.ratesDate.collectAsStateWithLifecycle(null)
     val dismissed by repo.settings.bannerDismissed.collectAsStateWithLifecycle(null)
     val pending by repo.pendingReceipts.collectAsStateWithLifecycle(emptyList())
+    val inbox by repo.inbox.collectAsStateWithLifecycle(emptyList())
 
     var menuOpen by remember { mutableStateOf(false) }
     var repeatOpen by remember { mutableStateOf(false) }
@@ -199,6 +200,9 @@ fun AmountScreen(
             } else if (ratesStale && !recentlyDismissed) {
                 PrimaryButton("Обновить курс от ${ratesDate?.shortNumeric()}", onClick = { onOpen(Routes.SETTINGS) })
                 PrimaryButton("Позже", accent = false, onClick = { scope.launch { repo.settings.dismissBanner(today) } })
+            }
+            if (inbox.isNotEmpty()) {
+                Notice("${inbox.size} из банка", action = "Открыть", onAction = { onOpen(Routes.INBOX) })
             }
             if (pending.isNotEmpty()) {
                 Notice("Чеков в очереди: ${pending.size}", action = "Открыть", onAction = { onReceipt(pending.first().id) })

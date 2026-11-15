@@ -14,11 +14,13 @@ object Routes {
     const val HISTORY = "history"
     const val CHART = "chart"
     const val RECURRING = "recurring"
+    const val INBOX = "inbox"
     const val SETTINGS = "settings?needRates=false"
     const val SETTINGS_NEED_RATES = "settings?needRates=true"
     fun edit(id: Long) = "edit/$id"
     fun receipt(id: Long) = "receipt/$id"
     fun recurring(id: Long) = "recurring/$id"
+    fun inbox(id: Long) = "inbox/$id"
 }
 
 @Composable
@@ -51,6 +53,12 @@ fun AppNav() {
         }
         composable(Routes.CHART) {
             ChartScreen(onBack = { nav.popBackStack() }, onSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } })
+        }
+        composable(Routes.INBOX) {
+            InboxScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate(Routes.inbox(id)) { launchSingleTop = true } })
+        }
+        composable("inbox/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entryStack ->
+            InboxEditScreen(id = entryStack.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable(Routes.RECURRING) {
             RecurringScreen(onBack = { nav.popBackStack() }, onEdit = { id -> nav.navigate(Routes.recurring(id)) { launchSingleTop = true } })

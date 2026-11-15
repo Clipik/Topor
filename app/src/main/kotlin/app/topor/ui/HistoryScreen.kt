@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Expense
+import app.topor.core.domain.ExpenseSource
 import app.topor.core.domain.amountIn
 import app.topor.data.repo
 import kotlinx.coroutines.launch
@@ -121,7 +122,7 @@ private fun ExpenseRow(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(e.title, color = ToporColors.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (e.resolved) e.category.title else "не разобрано", color = ToporColors.textDim, fontSize = 13.sp)
+                    Text((if (e.resolved) e.category.title else "не разобрано") + if (e.source == ExpenseSource.BANK) " · из банка" else "", color = ToporColors.textDim, fontSize = 13.sp)
                 }
                 Text(money(e.amount, e.currency), color = ToporColors.text, fontSize = 17.sp)
             }

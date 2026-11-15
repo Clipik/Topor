@@ -118,6 +118,40 @@ class InboxRepoTest {
         assertEquals("Списание по счёту на сумму сто рублей", left.text)
     }
 
+    @Test fun twoPushesWithDifferentTextsAreTwoPurchases() = runBlocking {
+        val fare = shop.copy(merchant = "METRO", amount = 62.0)
+        assertEquals(Intake.INBOX, repo.intake(fare, SpendSource.PUSH, "Оплата 62р METRO Баланс: 1 000р"))
+        assertEquals(Intake.INBOX, repo.intake(fare.copy(time = t.plusMinutes(1)), SpendSource.PUSH, "Оплата 62р METRO Баланс: 938р"))
+        assertEquals(2, inbox().size)
+    }
+
+    @Test fun unparsedTwiceWithinThreeMinutesMakesOneCard() = runBlocking {
+        assertTrue(repo.intakeUnparsed(Bank.VTB, SpendSource.PUSH, "Списание сто рублей", t) != null)
+        assertNull(repo.intakeUnparsed(Bank.VTB, SpendSource.SMS, "VTB: списание 100", t.plusMinutes(1)))
+        assertNull(repo.intakeUnparsed(Bank.VTB, SpendSource.PUSH, "Списание сто рублей", t.plusMinutes(2)))
+        assertEquals(1, inbox().size)
+        assertTrue(repo.intakeUnparsed(Bank.VTB, SpendSource.PUSH, "Другое списание", t.plusMinutes(2)) != null)
+        assertTrue(repo.intakeUnparsed(Bank.VTB, SpendSource.SMS, "VTB: списание 100", t.plusMinutes(10)) != null)
+        assertEquals(3, inbox().size)
+    }
+
+    @Test fun acceptAllLeavesLikelyDuplicates() = runBlocking {
+        repo.addExpense(Expense(date = t.toLocalDate(), amount = 1250.0, currency = Currency.RUB, rates = null, title = "продукты", item = "продукты", category = Category.GROCERIES))
+        repo.intake(shop, SpendSource.PUSH, text)
+        repo.intake(shop.copy(merchant = "MAGNIT", amount = 99.0), SpendSource.PUSH, "y")
+        repo.acceptAllInbox()
+        assertEquals(2, expenses().size)
+        assertTrue(inbox().single().maybeDup)
+    }
+
+    @Test fun autoMerchantWorksForAnUnknownShop() = runBlocking {
+        repo.setAutoMerchant(merchantKey(shop.merchant), true)
+        assertEquals(Intake.AUTO_ADDED, repo.intake(shop, SpendSource.PUSH, text))
+        val e = expenses().single()
+        assertEquals(Category.NONE, e.category)
+        assertFalse(e.resolved)
+    }
+
     @Test fun dismissDropsTheCard() = runBlocking {
         repo.intake(shop, SpendSource.PUSH, text)
         repo.dismissInbox(inbox().single().id)

@@ -58,7 +58,8 @@ fun InboxScreen(onBack: () -> Unit, onEdit: (Long) -> Unit) {
     val scope = rememberCoroutineScope()
     val cards by repo.inbox.collectAsStateWithLifecycle(emptyList())
     val auto by repo.autoMerchants.collectAsStateWithLifecycle(emptySet())
-    val readable = cards.count { it.amount != null }
+    // Cards that look typed in already are left out: each needs its own "Добавить всё равно".
+    val readable = cards.count { it.amount != null && !it.maybeDup }
 
     Screen("Из банка", onBack) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,7 +143,15 @@ private fun InboxCard(card: InboxItem, auto: Boolean, onOpen: () -> Unit, onAcce
             }
             Spacer(Modifier.weight(1f))
             CircleButton(Icons.Close, onClick = onDismiss, size = 44.dp, description = "Отклонить")
-            if (!unread) {
+            if (!unread && card.maybeDup) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "Добавить всё равно",
+                    color = ToporColors.accent,
+                    fontSize = 15.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAccept).padding(10.dp),
+                )
+            } else if (!unread) {
                 Spacer(Modifier.width(10.dp))
                 CircleButton(Icons.Check, onClick = onAccept, size = 44.dp, description = "Принять")
             }

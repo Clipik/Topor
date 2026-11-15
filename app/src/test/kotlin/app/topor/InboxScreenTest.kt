@@ -92,6 +92,16 @@ class InboxScreenTest {
         rule.waitUntil(5_000) { inbox().size == 1 }
     }
 
+    @Test fun likelyDuplicateNeedsItsOwnTap() {
+        runBlocking {
+            repo.addExpense(app.topor.core.domain.Expense(date = t.toLocalDate(), amount = 1250.0, currency = Currency.RUB, rates = null, title = "продукты", item = "продукты", category = app.topor.core.domain.Category.GROCERIES))
+        }
+        twoCardsAndOpen()
+        assertTrue(!shown("Добавить все"))
+        rule.onNodeWithText("Добавить всё равно").performClick()
+        rule.waitUntil(5_000) { expenses().size == 2 }
+    }
+
     @Test fun autoSwitchRemembersTheShop() {
         twoCardsAndOpen()
         rule.onAllNodes(hasContentDescription("Добавлять сами"))[0].performClick()

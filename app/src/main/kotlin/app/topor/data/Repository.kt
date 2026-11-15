@@ -136,8 +136,11 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
 
     // --- Bank spends ---
 
+    /** A bank message already taken in: what it said, where it came from and what it was read as. */
+    private class Told(val spend: BankSpend, val source: SpendSource, val text: String)
+
     /** Bank spends told lately, so a push and an SMS about one purchase count once even after it left the inbox. */
-    private val recentSpends = ArrayDeque<BankSpend>()
+    private val recentSpends = ArrayDeque<Told>()
     private val intakeLock = Mutex()
 
     val inbox: Flow<List<InboxItem>> = combine(db.inbox().all(), customCategories) { rows, cats -> rows.map { it.toDomain(cats) } }
@@ -149,22 +152,30 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
     }
 
     /**
+     * The same purchase told again: a push and an SMS about it, or the very same message posted twice.
+     * Two messages from one source with different texts are two purchases (two metro fares in a row).
+     */
+    private fun toldAgain(a: Told, b: Told): Boolean =
+        sameSpend(a.spend, b.spend) && (a.source != b.source || a.text.trim() == b.text.trim())
+
+    /**
      * Takes a spend read from a bank message: drops it when the same purchase was already told, adds it
      * straight to the ledger for a shop the user chose, and otherwise leaves it in the inbox.
      */
     suspend fun intake(spend: BankSpend, source: SpendSource, text: String): Intake = intakeLock.withLock {
-        val now = spend.time
-        recentSpends.removeAll { java.time.Duration.between(it.time, now).abs() > RECENT_WINDOW }
-        val waiting = inbox.first().mapNotNull { it.spend }
-        if ((waiting + recentSpends).any { sameSpend(it, spend) }) return@withLock Intake.DUPLICATE
-        recentSpends.addLast(spend)
+        val told = Told(spend, source, text)
+        recentSpends.removeAll { java.time.Duration.between(it.spend.time, spend.time).abs() > RECENT_WINDOW }
+        val waiting = inbox.first().mapNotNull { card -> card.spend?.let { Told(it, card.source, card.text) } }
+        if ((waiting + recentSpends).any { toldAgain(it, told) }) return@withLock Intake.DUPLICATE
+        recentSpends.addLast(told)
 
-        val known = dictionary.first().resolve(merchantKey(spend.merchant))
-        val ledger = expenses.first()
-        val maybeDup = looksEntered(spend, ledger)
+        val key = merchantKey(spend.merchant)
+        val known = dictionary.first().resolve(key)
+        val maybeDup = looksEntered(spend, expenses.first())
         val category = known?.category ?: Category.NONE
-        if (!spend.transfer && !maybeDup && known != null && merchantKey(spend.merchant) in autoMerchants.first()) {
-            db.expenses().insert(bankExpense(spend, known.item, category, resolved = true).toRow())
+        if (!spend.transfer && !maybeDup && key in autoMerchants.first()) {
+            // A shop the user chose is added even before its category is known; the resolver names it later.
+            db.expenses().insert(bankExpense(spend, known?.item ?: spend.merchant, category, resolved = known != null).toRow())
             return@withLock Intake.AUTO_ADDED
         }
         db.inbox().insert(
@@ -178,8 +189,17 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
         Intake.INBOX
     }
 
-    /** A message that says money went out but could not be read: kept as is for the user to fill in. */
-    suspend fun intakeUnparsed(bank: Bank, source: SpendSource, text: String, time: LocalDateTime) {
+    /**
+     * A message that says money went out but could not be read: kept as is for the user to fill in.
+     * Returns the card's id, or null when the same unread message (or its push/SMS twin) is already waiting.
+     */
+    suspend fun intakeUnparsed(bank: Bank, source: SpendSource, text: String, time: LocalDateTime): Long? = intakeLock.withLock {
+        val twin = inbox.first().any { card ->
+            card.amount == null && card.bank == bank &&
+                java.time.Duration.between(card.time, time).abs() <= UNREAD_TWIN_WINDOW &&
+                (card.source != source || card.text.trim() == text.trim())
+        }
+        if (twin) return@withLock null
         db.inbox().insert(
             InboxRow(
                 source = source.name, bank = bank.name, text = text, time = time.toString(), amount = null,
@@ -211,9 +231,9 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
         }
     }
 
-    /** Accepts every card that was read; unread ones stay for the user. */
+    /** Accepts every card that was read and does not look typed in already; the rest stay for the user. */
     suspend fun acceptAllInbox() {
-        for (card in inbox.first()) if (card.amount != null) acceptInbox(card.id)
+        for (card in inbox.first()) if (card.amount != null && !card.maybeDup) acceptInbox(card.id)
     }
 
     suspend fun dismissInbox(id: Long) = db.inbox().delete(id)
@@ -283,6 +303,9 @@ private val json = Json { ignoreUnknownKeys = true }
 
 /** How long a told bank spend is remembered for spotting the same one again. */
 private val RECENT_WINDOW: java.time.Duration = java.time.Duration.ofMinutes(10)
+
+/** How far apart a push and an SMS about one unreadable spend may arrive. */
+private val UNREAD_TWIN_WINDOW: java.time.Duration = java.time.Duration.ofMinutes(3)
 
 private fun rates(usdRub: Double?, usdThb: Double?): Rates? =
     if (usdRub != null && usdThb != null) Rates(usdRub, usdThb) else null

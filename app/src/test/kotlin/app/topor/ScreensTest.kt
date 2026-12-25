@@ -98,7 +98,7 @@ class ScreensTest {
     @Test fun settingsShowBalanceAndAllSections() {
         open("Настройки")
         rule.waitUntil(10_000) { shown("Осталось") }
-        for (section in listOf("Курс валют", "Запас денег", "Распознавание трат и чеков", "Резервная копия")) {
+        for (section in listOf("Курс валют", "Запас денег", "Распознавание трат и чеков", "Резервная копия", "Политика конфиденциальности →")) {
             rule.onNodeWithText(section).performScrollTo().assertIsDisplayed()
         }
     }

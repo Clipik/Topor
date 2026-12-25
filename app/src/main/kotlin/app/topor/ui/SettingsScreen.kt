@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,10 +65,13 @@ private const val RATES_AUTOSAVE_MS = 1000L
 /** Largest backup file the app will try to read. */
 private const val MAX_IMPORT_BYTES = 20 * 1024 * 1024
 
+private const val PRIVACY_PAGE = "https://github.com/Clipik/Topor/blob/main/PRIVACY.md"
+
 /** Rates, budget, LLM access, backup. */
 @Composable
 fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val repo = context.repo
     val scope = rememberCoroutineScope()
 
@@ -305,6 +309,16 @@ fun SettingsScreen(needRates: Boolean, onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
+            Text(
+                "Политика конфиденциальности →",
+                color = ToporColors.accent,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .padding(top = 20.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { runCatching { uriHandler.openUri(PRIVACY_PAGE) } }
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+            )
             Spacer(Modifier.height(32.dp))
         }
     }

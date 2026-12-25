@@ -15,6 +15,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.topor.core.bank.Bank
+import app.topor.core.bank.BankSpend
+import app.topor.core.bank.SpendSource
 import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Expense
@@ -218,5 +221,20 @@ class NewEntryScreenshotTest {
         rule.waitUntil(10_000) { shown("каждый месяц") }
         shot("3b-what-recurring")
 
+    }
+
+    @Test fun renderBankInbox() {
+        val now = LocalDate.now().atTime(14, 2)
+        fun spend(merchant: String, amount: Double) = BankSpend(amount, Currency.RUB, merchant, "1234", now, Bank.SBER, transfer = false)
+        runBlocking {
+            repo.settings.setRates(Rates(92.0, 34.5), LocalDate.now())
+            repo.intake(spend("PYATEROCHKA", 1250.0), SpendSource.PUSH, "x")
+            repo.intake(spend("APTEKA 36.6", 540.0), SpendSource.PUSH, "x")
+            repo.intake(spend("METRO", 75.0), SpendSource.SMS, "x")
+        }
+        rule.waitUntil(10_000) { shown("3 из банка") }
+        rule.onNodeWithText("3 из банка").performClick()
+        rule.waitUntil(10_000) { shown("PYATEROCHKA") }
+        shot("11-bank-inbox")
     }
 }

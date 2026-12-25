@@ -1,0 +1,1 @@
+Expense tracker as simple as a calculator, with bank notifications and receipts

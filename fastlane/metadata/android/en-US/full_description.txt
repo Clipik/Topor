@@ -1,0 +1,12 @@
+Topor ("axe" in Russian) is an expense tracker as simple as a calculator: type the amount, then what it was for. The interface is in Russian.
+
+* Three currencies: rubles, dollars, baht; every expense keeps the rate of its day
+* Forecast of how long your money will last
+* Recurring payments are written down by themselves
+* Expenses from Russian banks' notifications and SMS, confirmed with one tap (optional)
+* A photo of a receipt becomes an expense with its items
+* Backup to a single file
+
+There is no server, account, advertising or analytics: your data stays on the phone.
+
+Receipts and unknown words are read by an external service that you connect with your own key. The app suggests Decadans, a paid proprietary service run by the app's author; you can choose another one or your own server. It then receives receipt photos, unknown expense names and bank messages the app could not parse itself. Everything else works without it.

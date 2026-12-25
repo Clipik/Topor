@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.topor.core.domain.ExpenseSource
+import app.topor.data.PendingReceipt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -33,12 +34,14 @@ class MigrationTest {
                 "INSERT INTO expense (date, amount, currency, usdRub, usdThb, title, item, category, lifeMonths, resolved, subItems, suggestedLife) " +
                     "VALUES ('2026-11-10', 100.0, 'RUB', NULL, NULL, 'кофе', 'кофе', 'FOOD_OUT', NULL, 1, '[]', NULL)",
             )
+            db.execSQL("INSERT INTO pending_receipt (path, failed) VALUES ('/r1.jpg', 1)")
             db.version = 2
         }
 
         val expenses = runBlocking { app.repository.expenses.first() }
         assertEquals(1, expenses.size)
         assertEquals(ExpenseSource.MANUAL, expenses[0].source)
+        assertEquals(PendingReceipt(1, "/r1.jpg", failed = true), runBlocking { app.repository.pendingReceipt(1) })
 
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { c ->

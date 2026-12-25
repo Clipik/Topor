@@ -4,6 +4,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.topor.core.domain.Category
@@ -12,6 +14,7 @@ import app.topor.core.domain.Expense
 import app.topor.core.domain.Rates
 import app.topor.core.llm.Provider
 import app.topor.data.LlmFields
+import app.topor.data.ReceiptWorker
 import app.topor.data.Secrets
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -43,6 +46,7 @@ class ReceiptFlowTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
     private lateinit var server: MockWebServer
+    private lateinit var work: ReceiptWork
     private val app get() = ApplicationProvider.getApplicationContext<App>()
     private val repo get() = app.repository
     private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -55,6 +59,7 @@ class ReceiptFlowTest {
 
     @Before fun start() {
         server = MockWebServer().also { it.start() }
+        work = ReceiptWork(app)
         runBlocking {
             repo.settings.setRates(Rates(92.0, 34.5), LocalDate.now())
             repo.settings.setLlm(LlmFields(Provider.CUSTOM, server.url("/v1").toString(), "sk-test", "vision-model"))
@@ -73,6 +78,8 @@ class ReceiptFlowTest {
 
         rule.waitUntil(10_000) { shown("Чеков в очереди: 1") }
         rule.onNodeWithText("Чеков в очереди: 1").performClick()
+        rule.waitUntil(10_000) { shown("Приложение можно свернуть или закрыть") && work.queued(id) }
+        work.internetAppears(id)
 
         rule.waitUntil(15_000) { shown("Big C") && shown("свёкла 1 кг") }
         assertTrue(shown("Сумма позиций не сходится с итогом"))
@@ -93,6 +100,36 @@ class ReceiptFlowTest {
         rule.waitUntil(10_000) { !shown("Чеков в очереди") && runBlocking { repo.pendingReceipt(id) } == null }
     }
 
+    @Test fun receiptReadWithNoScreenOpenWaitsToBeCheckedAndIsNotReadAgain() {
+        server.enqueue(reply("""{"store":"Big C","category":"продукты","date":null,"currency":null,"total":40,"items":[]}"""))
+        val id = runBlocking { repo.enqueueReceipt(byteArrayOf(1, 2, 3)).also { ReceiptWorker.start(app, it) } }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.DESTROYED)
+        work.internetAppears(id)
+        val deadline = System.currentTimeMillis() + 15_000
+        while (!work.finished(id) && System.currentTimeMillis() < deadline) Thread.sleep(50)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            rule.waitUntil(10_000) { shown("Распознано чеков: 1") }
+            assertTrue(!shown("Чеков в очереди"))
+            rule.onNodeWithText("Распознано чеков: 1").performClick()
+            rule.waitUntil(10_000) { shown("Big C") && shown("Сохранить") }
+            assertEquals(1, server.requestCount)
+            // What the receipt did not say is settled when it is read.
+            assertEquals(LocalDate.now(), runBlocking { repo.pendingReceipt(id) }?.result?.date)
+        }
+    }
+
+    @Test fun receiptWithoutInternetWaitsForItAndIsReadWhenItAppears() {
+        server.enqueue(reply("""{"store":"Big C","category":"продукты","date":null,"currency":"THB","total":40,"items":[]}"""))
+        val id = runBlocking { repo.enqueueReceipt(byteArrayOf(1, 2, 3)) }
+        rule.waitUntil(10_000) { shown("Чеков в очереди: 1") }
+        rule.onNodeWithText("Чеков в очереди: 1").performClick()
+        rule.waitUntil(15_000) { shown("Жду интернета") }
+        assertEquals(0, server.requestCount)
+        work.internetAppears(id)
+        rule.waitUntil(15_000) { shown("Big C") }
+    }
+
     @Test fun failedRecognitionKeepsThePhotoInTheQueue() {
         // A busy service is tried three times before the app gives up.
         repeat(3) { server.enqueue(MockResponse().setResponseCode(500)) }
@@ -100,6 +137,8 @@ class ReceiptFlowTest {
 
         rule.waitUntil(10_000) { shown("Чеков в очереди: 1") }
         rule.onNodeWithText("Чеков в очереди: 1").performClick()
+        rule.waitUntil(10_000) { shown("Распознаю") && work.queued(id) }
+        work.internetAppears(id)
         rule.waitUntil(15_000) { shown("Не удалось распознать") }
         assertTrue(shown("Ошибка API 500"))
 

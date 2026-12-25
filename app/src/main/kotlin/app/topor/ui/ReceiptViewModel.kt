@@ -3,6 +3,7 @@ package app.topor.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
 import app.topor.core.domain.Category
 import app.topor.core.domain.Currency
 import app.topor.core.domain.Expense
@@ -11,15 +12,16 @@ import app.topor.core.domain.SubItem
 import app.topor.core.domain.normalize
 import app.topor.core.domain.parseAmount
 import app.topor.core.domain.totalMismatch
-import app.topor.core.llm.LlmClient
-import app.topor.core.llm.LlmResult
+import app.topor.data.ReceiptWorker
 import app.topor.data.repo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.LocalDate
 
 data class LineDraft(val name: String, val price: String)
@@ -60,6 +62,8 @@ data class ReceiptDraft(
 
 sealed interface ReceiptState {
     data object Loading : ReceiptState
+    /** The work has not begun, most likely because there is no internet; it begins by itself. */
+    data object Waiting : ReceiptState
     /** No LLM settings yet: the photo stays queued. */
     data object NotConfigured : ReceiptState
     data class Failed(val reason: String) : ReceiptState
@@ -80,6 +84,7 @@ class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
         recognize()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun recognize() {
         val id = receiptId ?: return
         state.value = ReceiptState.Loading
@@ -89,36 +94,50 @@ class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
                 state.value = ReceiptState.Gone
                 return@launch
             }
-            val config = repo.settings.llm.first()
-            if (config == null) {
+            if (pending.result != null) {
+                ready(pending.result)
+                return@launch
+            }
+            if (repo.settings.llm.first() == null) {
                 state.value = ReceiptState.NotConfigured
                 return@launch
             }
-            val result = withContext(Dispatchers.IO) {
-                val bytes = runCatching { File(pending.path).readBytes() }.getOrNull()
-                if (bytes == null) LlmResult.Fail("Фото чека не найдено") else LlmClient(config).readReceipt(bytes)
-            }
-            when (result) {
-                is LlmResult.Ok -> {
-                    repo.markReceiptFailed(id, false)
-                    val r = result.value
-                    state.value = ReceiptState.Ready(
-                        ReceiptDraft(
-                            store = r.store,
-                            category = r.category,
-                            date = r.date?.takeIf { it <= LocalDate.now() } ?: LocalDate.now(),
-                            currency = r.currency ?: repo.settings.currency.first(),
-                            total = plain(r.total),
-                            lines = r.items.map { LineDraft(it.name, plain(it.price)) },
-                        ),
-                    )
+            // The work is not tied to this screen or even to the app being open; the screen only watches it.
+            ReceiptWorker.start(getApplication(), id)
+            val done = ReceiptWorker.watch(getApplication(), id).transformLatest { info ->
+                when {
+                    info?.state?.isFinished == true -> emit(info)
+                    info?.state == WorkInfo.State.ENQUEUED -> {
+                        delay(WAITING_AFTER_MS)
+                        state.value = ReceiptState.Waiting
+                    }
+                    else -> state.value = ReceiptState.Loading
                 }
-                is LlmResult.Fail -> {
-                    repo.markReceiptFailed(id, true)
-                    state.value = ReceiptState.Failed(result.reason)
-                }
-            }
+            }.first()
+            finished(id, done)
         }
+    }
+
+    private suspend fun finished(id: Long, info: WorkInfo) {
+        val pending = repo.pendingReceipt(id)
+        when {
+            pending == null -> state.value = ReceiptState.Gone
+            pending.result != null -> ready(pending.result)
+            else -> state.value = ReceiptState.Failed(ReceiptWorker.reason(info))
+        }
+    }
+
+    private suspend fun ready(r: Receipt) {
+        state.value = ReceiptState.Ready(
+            ReceiptDraft(
+                store = r.store,
+                category = r.category,
+                date = r.date ?: LocalDate.now(),
+                currency = r.currency ?: repo.settings.currency.first(),
+                total = plain(r.total),
+                lines = r.items.map { LineDraft(it.name, plain(it.price)) },
+            ),
+        )
     }
 
     fun edit(change: (ReceiptDraft) -> ReceiptDraft) {
@@ -145,3 +164,6 @@ class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+/** Work normally begins at once; only a longer wait is worth telling the user about. */
+private const val WAITING_AFTER_MS = 2_000L

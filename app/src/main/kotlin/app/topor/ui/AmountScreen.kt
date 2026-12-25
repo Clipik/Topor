@@ -204,8 +204,12 @@ fun AmountScreen(
             if (inbox.isNotEmpty()) {
                 Notice("${inbox.size} из банка", action = "Открыть", onAction = { onOpen(Routes.INBOX) })
             }
-            if (pending.isNotEmpty()) {
-                Notice("Чеков в очереди: ${pending.size}", action = "Открыть", onAction = { onReceipt(pending.first().id) })
+            val (read, queued) = pending.partition { it.result != null }
+            if (read.isNotEmpty()) {
+                Notice("Распознано чеков: ${read.size}", action = "Проверить", onAction = { onReceipt(read.first().id) })
+            }
+            if (queued.isNotEmpty()) {
+                Notice("Чеков в очереди: ${queued.size}", action = "Открыть", onAction = { onReceipt(queued.first().id) })
             }
         }
 

@@ -47,7 +47,11 @@ fun ReceiptScreen(id: Long, onBack: () -> Unit, onSettings: () -> Unit) {
 
     Screen("Чек", onBack) {
         when (val s = state) {
-            ReceiptState.Loading -> Message("Распознаю…", "Обычно это занимает до минуты")
+            ReceiptState.Loading -> Message("Распознаю…", "Обычно это занимает до минуты. Приложение можно свернуть или закрыть — чек распознается сам.")
+
+            ReceiptState.Waiting -> Message("Жду интернета", "Чек распознается сам, когда появится связь. Приложение можно свернуть или закрыть.") {
+                PrimaryButton("Хорошо", accent = false, onClick = onBack)
+            }
 
             ReceiptState.NotConfigured -> Message("Чек сохранён в очереди", "Чтобы распознать его, подключите в настройках ключ Декаданса или другого сервиса") {
                 PrimaryButton("Открыть настройки", onClick = onSettings)

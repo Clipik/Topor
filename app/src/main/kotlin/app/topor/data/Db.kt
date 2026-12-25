@@ -71,6 +71,8 @@ data class PendingReceiptRow(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val path: String,
     val failed: Boolean = false,
+    /** What the model read, as [app.topor.core.domain.Receipt] JSON; null until it is recognized. */
+    val result: String? = null,
 )
 
 /** A spend caught from a bank message, waiting to be accepted. [amount] is null when the text could not be read. */
@@ -195,6 +197,9 @@ interface PendingReceiptDao {
     @Query("UPDATE pending_receipt SET failed = :failed WHERE id = :id")
     suspend fun setFailed(id: Long, failed: Boolean)
 
+    @Query("UPDATE pending_receipt SET result = :result, failed = 0 WHERE id = :id")
+    suspend fun setResult(id: Long, result: String)
+
     @Query("DELETE FROM pending_receipt WHERE id = :id")
     suspend fun delete(id: Long)
 }
@@ -228,7 +233,7 @@ interface RecurringDao {
         ExpenseRow::class, AliasRow::class, TopUpRow::class, PendingReceiptRow::class, RecurringRow::class,
         InboxRow::class, AutoMerchantRow::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class Db : RoomDatabase() {
@@ -263,5 +268,12 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
                 "`resolved` INTEGER NOT NULL, `maybeDup` INTEGER NOT NULL)",
         )
         db.execSQL("CREATE TABLE IF NOT EXISTS `auto_merchant` (`key` TEXT NOT NULL, PRIMARY KEY(`key`))")
+    }
+}
+
+/** Version 4 keeps what was read from a receipt, so it waits for the user even if the app was closed meanwhile. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `pending_receipt` ADD COLUMN `result` TEXT")
     }
 }

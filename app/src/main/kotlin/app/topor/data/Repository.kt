@@ -19,6 +19,7 @@ import app.topor.core.domain.Expense
 import app.topor.core.domain.ExpenseSource
 import app.topor.core.domain.Period
 import app.topor.core.domain.Rates
+import app.topor.core.domain.Receipt
 import app.topor.core.domain.Recurring
 import app.topor.core.domain.SEED
 import app.topor.core.domain.SubItem
@@ -43,11 +44,12 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.abs
 
-data class PendingReceipt(val id: Long, val path: String, val failed: Boolean)
+/** A receipt photo not yet saved as an expense; [result] is what was read from it, once it has been. */
+data class PendingReceipt(val id: Long, val path: String, val failed: Boolean, val result: Receipt? = null)
 
 /** The only door between the screens and stored data. */
 class Repository(private val context: Context, secrets: Secrets = KeystoreSecrets()) {
-    private val db = Room.databaseBuilder(context, Db::class.java, "topor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+    private val db = Room.databaseBuilder(context, Db::class.java, "topor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     val settings = Settings(context, secrets)
 
     /** For writes that must finish even after the screen that started them is gone. */
@@ -104,7 +106,7 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
     }
 
     val pendingReceipts: Flow<List<PendingReceipt>> =
-        db.pendingReceipts().all().map { rows -> rows.map { PendingReceipt(it.id, it.path, it.failed) } }
+        db.pendingReceipts().all().map { rows -> rows.map { it.toDomain() } }
 
     suspend fun expense(id: Long): Expense? = db.expenses().byId(id)?.toDomain(customCategories.first())
 
@@ -258,9 +260,13 @@ class Repository(private val context: Context, secrets: Secrets = KeystoreSecret
     }
 
     suspend fun pendingReceipt(id: Long): PendingReceipt? =
-        db.pendingReceipts().byId(id)?.let { PendingReceipt(it.id, it.path, it.failed) }
+        db.pendingReceipts().byId(id)?.toDomain()
 
     suspend fun markReceiptFailed(id: Long, failed: Boolean = true) = db.pendingReceipts().setFailed(id, failed)
+
+    /** Keeps what was read from the photo until the user has checked it. */
+    suspend fun setReceiptResult(id: Long, r: Receipt) =
+        db.pendingReceipts().setResult(id, json.encodeToString(Receipt.serializer(), r))
 
     suspend fun removeReceipt(id: Long) = withContext(Dispatchers.IO) {
         db.pendingReceipts().byId(id)?.let { File(it.path).delete() }
@@ -345,6 +351,13 @@ private fun Expense.toRow() = ExpenseRow(
     subItems = json.encodeToString(subItemsSerializer, subItems),
     suggestedLife = suggestedLife,
     source = source.name,
+)
+
+private fun PendingReceiptRow.toDomain() = PendingReceipt(
+    id = id,
+    path = path,
+    failed = failed,
+    result = result?.let { runCatching { json.decodeFromString(Receipt.serializer(), it) }.getOrNull() },
 )
 
 private fun TopUpRow.toDomain() = TopUp(id, date(date), amount, currency(currency), rates(usdRub, usdThb))

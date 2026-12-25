@@ -151,6 +151,38 @@ class ScreenshotTest {
     }
 }
 
+/** A receipt being read, and one waiting for internet. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], qualifiers = "w393dp-h851dp-420dpi", application = TestApp::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ReceiptScreenshotTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private fun shown(text: String) = rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun shot(name: String) {
+        val dir = File("build/screens").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use {
+            rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test fun renderReceiptBeingRead() {
+        val app = ApplicationProvider.getApplicationContext<App>()
+        ReceiptWork(app)
+        runBlocking {
+            app.repository.settings.setLlm(LlmFields(Provider.CUSTOM, "http://localhost/v1", "sk-test", "vision-model"))
+            app.repository.enqueueReceipt(byteArrayOf(1, 2, 3))
+        }
+        rule.waitUntil(10_000) { shown("Чеков в очереди: 1") }
+        rule.onNodeWithText("Чеков в очереди: 1").performClick()
+        rule.waitUntil(10_000) { shown("Распознаю") }
+        shot("4c-receipt-reading")
+        rule.waitUntil(15_000) { shown("Жду интернета") }
+        shot("4d-receipt-waiting")
+    }
+}
+
 /** A scenario of its own: each needs the app just installed. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w393dp-h851dp-420dpi")

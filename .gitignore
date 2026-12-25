@@ -6,4 +6,6 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+/.*/
+!/.github/
 !app/debug.keystore

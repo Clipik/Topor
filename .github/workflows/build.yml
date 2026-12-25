@@ -100,5 +100,7 @@ jobs:
           NOTES: ${{ github.event.head_commit.message }}
         run: |
           version="0.1.$(git rev-list --count HEAD)"
+          # Only the description: trailer lines such as "Signed-off-by: ..." are not for users.
+          notes=$(printf '%s\n' "$NOTES" | sed -E '/^[A-Za-z]+(-[A-Za-z]+)+: /d')
           mv app/build/outputs/apk/release/app-release.apk "topor-$version.apk"
-          gh release create "v$version" "topor-$version.apk" --target "$GITHUB_SHA" --title "Топор $version" --notes "$NOTES" --latest
+          gh release create "v$version" "topor-$version.apk" --target "$GITHUB_SHA" --title "Топор $version" --notes "$notes" --latest

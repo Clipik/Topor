@@ -15,7 +15,7 @@ fun newShotUri(context: Context): Uri {
     val dir = File(context.cacheDir, "shots").apply { mkdirs() }
     val file = File(dir, "shot.jpg")
     file.delete()
-    return FileProvider.getUriForFile(context, "app.topor.files", file)
+    return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 }
 
 /**

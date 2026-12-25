@@ -9,10 +9,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LlmFieldsTest {
-    @Test fun freshInstallDefaultsToOpenRouterWithItsFirstModel() {
+    @Test fun freshInstallOffersDecadansWithItsFirstModel() {
         val f = llmFieldsFrom(providerName = null, url = null, apiKey = "", model = null)
-        assertEquals(Provider.OPENROUTER, f.provider)
-        assertEquals("anthropic/claude-opus-5.5", f.model)
+        assertEquals(Provider.DECADANS, f.provider)
+        assertEquals("anthropic/claude-haiku-5.5", f.model)
         assertNull("no key yet", f.config)
     }
 
@@ -28,7 +28,17 @@ class LlmFieldsTest {
     }
 
     @Test fun unknownStoredProviderFallsBackSafely() {
-        assertEquals(Provider.OPENROUTER, llmFieldsFrom("SOMETHING_ELSE", null, "", null).provider)
+        val f = llmFieldsFrom("SOMETHING_ELSE", null, "sk-other", "other-model")
+        assertEquals(Provider.DECADANS, f.provider)
+        assertEquals("a key for another service must not be sent here", "", f.apiKey)
+        assertEquals("anthropic/claude-haiku-5.5", f.model)
+    }
+
+    @Test fun savedOpenRouterSettingsSurviveTheNewDefault() {
+        val f = llmFieldsFrom("OPENROUTER", "", "sk-or", "google/gemini-3.8-flash")
+        assertEquals(Provider.OPENROUTER, f.provider)
+        assertEquals("sk-or", f.apiKey)
+        assertEquals("google/gemini-3.8-flash", f.model)
     }
 
     @Test fun configNeedsKeyAndModel() {

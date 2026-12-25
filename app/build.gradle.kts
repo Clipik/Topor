@@ -27,7 +27,8 @@ android {
     }
 
     signingConfigs {
-        // Fixed debug key kept in the repo so CI debug builds install over each other.
+        // Fixed debug key kept in the repo so debug builds install over each other. Anyone can sign with it,
+        // so it must never sign what users install: releases use the key from KEYSTORE_FILE.
         getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
@@ -45,6 +46,8 @@ android {
     }
 
     buildTypes {
+        // A separate app on the phone, next to the released one.
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = false
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")

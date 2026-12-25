@@ -18,7 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Base64
 
-/** OpenRouter, OpenAI, Gemini and self-hosted servers: `POST /chat/completions`, `GET /models`. */
+/** Decadans, OpenRouter, OpenAI, Gemini and self-hosted servers: `POST /chat/completions`, `GET /models`. */
 internal class OpenAiCompatBackend(
     private val config: LlmConfig,
     private val http: OkHttpClient,
@@ -147,7 +147,8 @@ fun parseModelList(p: Provider, body: String): List<ModelOption>? {
         val outputs = (arch?.get("output_modalities") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }
         // Image or voice generators answer with pictures or sound, not text.
         if (outputs != null && (outputs.any { it != "text" })) return@mapNotNull null
-        val price = ((o["pricing"] as? JsonObject)?.get("prompt") as? JsonPrimitive)?.content?.toDoubleOrNull()?.takeIf { it >= 0 }
+        // Decadans charges in its own units, so a dollar price would mislead.
+        val price = if (p == Provider.DECADANS) null else ((o["pricing"] as? JsonObject)?.get("prompt") as? JsonPrimitive)?.content?.toDoubleOrNull()?.takeIf { it >= 0 }
         ModelOption(
             id = id,
             label = (o["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() } ?: id,

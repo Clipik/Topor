@@ -6,7 +6,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -23,8 +23,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.9.0
-      - name: Tests and APK
+      - name: Tests and debug APK
         run: gradle :core:test :app:testDebugUnitTest :app:assembleDebug --console=plain
+      # Checks the release build and its signing with a throwaway key; the real one is only in `publish`.
+      - name: Release build
+        run: |
+          export KEYSTORE_FILE="$RUNNER_TEMP/throwaway.p12" KEYSTORE_PASSWORD=throwaway
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Throwaway" -keyout "$RUNNER_TEMP/k.pem" -out "$RUNNER_TEMP/c.pem"
+          openssl pkcs12 -export -name topor -inkey "$RUNNER_TEMP/k.pem" -in "$RUNNER_TEMP/c.pem" -out "$KEYSTORE_FILE" -passout env:KEYSTORE_PASSWORD
+          gradle :app:assembleRelease --console=plain
+          test -f app/build/outputs/apk/release/app-release.apk
       - name: Test reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -32,35 +40,65 @@ jobs:
           name: test-reports
           path: |
             core/build/reports/tests/
-            app/build/reports/tests/
+            app/build/reports/
       - uses: actions/upload-artifact@v4
         with:
           name: topor-debug
           path: app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: app/build/screens/
 
   # Every push to main that passes the tests becomes a release; Obtainium on the phone picks it up.
-  # The APK is signed with the repository's key (app/debug.keystore), the same one every earlier
-  # build used, so it installs over the app and keeps its data.
+  # The APK is signed with the key from the repository's secrets (docs/releasing.md). Without them nothing
+  # is released: an APK signed with the public debug key could be replaced by anyone's.
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - id: key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No release: add KEYSTORE_BASE64 and KEYSTORE_PASSWORD to the repository's secrets, see docs/releasing.md"
+          fi
+      - if: steps.key.outputs.ready
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - id: version
-        run: echo "name=0.1.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
+      - if: steps.key.outputs.ready
+        uses: actions/setup-java@v4
         with:
-          name: topor-debug
-          path: apk
-      - run: mv apk/*.apk "topor-${{ steps.version.outputs.name }}.apk"
-      - uses: softprops/action-gh-release@v2
+          distribution: temurin
+          java-version: 17
+      - if: steps.key.outputs.ready
+        uses: gradle/actions/setup-gradle@v4
         with:
-          tag_name: v${{ steps.version.outputs.name }}
-          name: Топор ${{ steps.version.outputs.name }}
-          target_commitish: ${{ github.sha }}
-          body: ${{ github.event.head_commit.message }}
-          files: topor-*.apk
-          make_latest: true
+          gradle-version: 9.9.0
+      - name: Signed APK
+        if: steps.key.outputs.ready
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_FILE: ${{ runner.temp }}/release.p12
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          gradle :app:assembleRelease --console=plain
+          rm "$KEYSTORE_FILE"
+      - name: Release
+        if: steps.key.outputs.ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          version="0.1.$(git rev-list --count HEAD)"
+          mv app/build/outputs/apk/release/app-release.apk "topor-$version.apk"
+          gh release create "v$version" "topor-$version.apk" --target "$GITHUB_SHA" --title "Топор $version" --notes "$NOTES" --latest

@@ -54,11 +54,12 @@ class LlmSettingsTest {
         server.enqueue(MockResponse().setBody("""{"data":[{"id":"qwen-vl"},{"id":"llama-3"}]}"""))
         openSettings()
 
-        // Fresh install: OpenRouter with its default model is preselected.
-        rule.onNodeWithText("OpenRouter").performScrollTo()
-        rule.onNodeWithText("Claude Opus 5.5").assertExists()
+        // Fresh install: Decadans with its default model is preselected.
+        rule.onNodeWithText("Декаданс").performScrollTo()
+        rule.onNodeWithText("Claude Haiku 5.5").assertExists()
+        rule.onNodeWithText("Подключите ключ Декаданса", substring = true).assertExists()
 
-        rule.onNodeWithText("OpenRouter").performClick()
+        rule.onNodeWithText("Декаданс").performClick()
         rule.onNodeWithText("Свой адрес", substring = true).performClick()
         rule.waitUntil(10_000) { shown("Адрес сервера") }
         rule.onAllNodes(hasSetTextAction()).filterToOne(hasText("http://мой-сервер:8080/v1")).performTextInput(server.url("/v1").toString())
@@ -80,7 +81,7 @@ class LlmSettingsTest {
 
     @Test fun switchingToClaudeShowsItsModelsAndWhereToGetAKey() {
         openSettings()
-        rule.onNodeWithText("OpenRouter").performScrollTo().performClick()
+        rule.onNodeWithText("Декаданс").performScrollTo().performClick()
         rule.onNodeWithText("Anthropic (Claude)", substring = true).performClick()
         rule.waitUntil(10_000) { shown("Где взять ключ: открыть сайт Anthropic") }
         rule.onNodeWithText("Claude Opus 5.5").assertExists()

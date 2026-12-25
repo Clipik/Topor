@@ -63,6 +63,16 @@ fun LlmSection(fields: LlmFields, onChange: (LlmFields) -> Unit) {
             )
         }
 
+        if (provider == Provider.DECADANS && fields.apiKey.isBlank()) {
+            Text(
+                "Подключите ключ Декаданса: один ключ для GPT, Claude и Gemini, оплата в рублях, без подписки. " +
+                    "После входа на сайт ключ создаётся в «Настройки» → «API». Это сервис автора Топора; можно выбрать и любой другой.",
+                color = ToporColors.textDim,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+
         Column {
             Field(
                 fields.apiKey,

@@ -31,7 +31,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** What the user chose in the LLM settings, complete or not. */
 data class LlmFields(
-    val provider: Provider = Provider.OPENROUTER,
+    val provider: Provider = Provider.DECADANS,
     /** Only for [Provider.CUSTOM]; built-in services have their own address. */
     val customUrl: String = "",
     val apiKey: String = "",
@@ -57,16 +57,17 @@ data class LlmFields(
 /**
  * Reads stored LLM settings. Settings saved before services existed have only an address;
  * a known address means that service, anything else is the user's own server.
+ * When the service cannot be told, the key is dropped: it must not go to a service it was not made for.
  */
 fun llmFieldsFrom(providerName: String?, url: String?, apiKey: String, model: String?): LlmFields {
-    val provider = providerName?.let { name -> Provider.entries.firstOrNull { it.name == name } }
+    val stored = providerName?.let { name -> Provider.entries.firstOrNull { it.name == name } }
         ?: url?.takeIf { it.isNotBlank() }?.let(Provider::fromBaseUrl)
-        ?: Provider.OPENROUTER
+    val provider = stored ?: Provider.DECADANS
     return LlmFields(
         provider = provider,
         customUrl = if (provider == Provider.CUSTOM) url.orEmpty() else "",
-        apiKey = apiKey,
-        model = model?.takeIf { it.isNotBlank() } ?: recommendedModels(provider).firstOrNull()?.id.orEmpty(),
+        apiKey = if (stored == null) "" else apiKey,
+        model = model?.takeIf { it.isNotBlank() && stored != null } ?: recommendedModels(provider).firstOrNull()?.id.orEmpty(),
     )
 }
 

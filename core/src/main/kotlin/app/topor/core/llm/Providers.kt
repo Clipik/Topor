@@ -10,6 +10,8 @@ enum class Provider(
     /** Whether listing models needs the key (OpenRouter publishes its catalogue openly). */
     val listNeedsKey: Boolean,
 ) {
+    // The app's own service comes first and is what a fresh install offers.
+    DECADANS("Декаданс", "GPT, Claude и Gemini одним ключом, оплата в рублях", "https://decadans.com/v1", "https://decadans.com/docs", true),
     OPENROUTER("OpenRouter", "один ключ — модели всех компаний", "https://openrouter.ai/api/v1", "https://openrouter.ai/settings/keys", false),
     ANTHROPIC("Anthropic (Claude)", "Claude напрямую", "https://api.anthropic.com", "https://console.anthropic.com/settings/keys", true),
     OPENAI("OpenAI (GPT)", "GPT напрямую", "https://api.openai.com/v1", "https://platform.openai.com/api-keys", true),
@@ -45,6 +47,12 @@ fun recommendedModels(p: Provider): List<ModelOption> = when (p) {
         ModelOption("claude-sonnet-5-5", "Claude Sonnet 5.5", vision = true, recommended = true),
         ModelOption("claude-haiku-5-5", "Claude Haiku 5.5", vision = true, recommended = true, note = "дешёвая и быстрая"),
     )
+    // The cheap one is the default: naming an expense or reading a receipt does not need more.
+    Provider.DECADANS -> listOf(
+        ModelOption("anthropic/claude-haiku-5.5", "Claude Haiku 5.5", vision = true, recommended = true, note = "дешёвая и быстрая"),
+        ModelOption("anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6", vision = true, recommended = true),
+        ModelOption("anthropic/claude-opus-5.6", "Claude Opus 5.6", vision = true, recommended = true, note = "самая умная"),
+    )
     Provider.OPENROUTER -> listOf(
         ModelOption("anthropic/claude-opus-5.5", "Claude Opus 5.5", vision = true, recommended = true, note = "самая умная"),
         ModelOption("anthropic/claude-haiku-5.5", "Claude Haiku 5.5", vision = true, recommended = true, note = "дешёвая и быстрая"),
@@ -72,7 +80,7 @@ fun isChatModel(p: Provider, id: String): Boolean {
         Provider.OPENAI -> (i.startsWith("gpt-") || i.startsWith("chatgpt-") || Regex("^o[0-9]").containsMatchIn(i)) &&
             OPENAI_SKIP.none { it in i }
         Provider.GEMINI -> "gemini" in i && GEMINI_SKIP.none { it in i }
-        Provider.OPENROUTER -> !i.endsWith(":batch")
+        Provider.OPENROUTER, Provider.DECADANS -> !i.endsWith(":batch")
         Provider.ANTHROPIC, Provider.CUSTOM -> true
     }
 }

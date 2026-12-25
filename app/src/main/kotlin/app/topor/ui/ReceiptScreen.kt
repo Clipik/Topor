@@ -49,7 +49,7 @@ fun ReceiptScreen(id: Long, onBack: () -> Unit, onSettings: () -> Unit) {
         when (val s = state) {
             ReceiptState.Loading -> Message("Распознаю…", "Обычно это занимает до минуты")
 
-            ReceiptState.NotConfigured -> Message("Чек сохранён в очереди", "Чтобы распознать его, укажите адрес API, ключ и модель в настройках") {
+            ReceiptState.NotConfigured -> Message("Чек сохранён в очереди", "Чтобы распознать его, подключите в настройках ключ Декаданса или другого сервиса") {
                 PrimaryButton("Открыть настройки", onClick = onSettings)
                 PrimaryButton("Позже", accent = false, onClick = onBack)
                 PrimaryButton("Удалить чек", accent = false, onClick = { confirmDiscard = true })

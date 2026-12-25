@@ -82,7 +82,14 @@ class ModelListTest {
         }
     }
 
+    @Test fun decadansListShowsNoDollarPrices() {
+        val list = parseModelList(Provider.DECADANS, """{"data":[{"id":"anthropic/claude-haiku-5.5","pricing":{"prompt":"0.000001"}}]}""")!!
+        assertEquals("anthropic/claude-haiku-5.5", list.single().id)
+        assertNull(list.single().pricePerMTok)
+    }
+
     @Test fun providerIsRecognizedFromAStoredAddress() {
+        assertEquals(Provider.DECADANS, Provider.fromBaseUrl("https://decadans.com/v1"))
         assertEquals(Provider.OPENROUTER, Provider.fromBaseUrl("https://openrouter.ai/api/v1/"))
         assertEquals(Provider.CUSTOM, Provider.fromBaseUrl("http://my-vds:8080/v1"))
         assertEquals(Provider.CUSTOM, Provider.fromBaseUrl(""))

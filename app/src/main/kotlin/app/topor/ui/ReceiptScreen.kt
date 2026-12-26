@@ -1,5 +1,9 @@
 package app.topor.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,16 +27,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.topor.data.ReceiptNotices
 
 /** A photographed receipt: recognize, let the user check it, save as one expense with lines. */
 @Composable
@@ -43,6 +50,17 @@ fun ReceiptScreen(id: Long, onBack: () -> Unit, onSettings: () -> Unit) {
     var pickCategory by remember { mutableStateOf(false) }
 
     LaunchedEffect(id) { vm.open(id) }
+
+    // Asked while a receipt is being read, when it is clear what for. After two refusals Android stops showing the question.
+    val context = LocalContext.current
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        if (state is ReceiptState.Loading && !asked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !ReceiptNotices.allowed(context)) {
+            asked = true
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     LaunchedEffect(state) { if (state is ReceiptState.Gone) onBack() }
 
     Screen("Чек", onBack) {

@@ -130,6 +130,15 @@ class ReceiptFlowTest {
         rule.waitUntil(15_000) { shown("Big C") }
     }
 
+    @Test fun receiptLeftUnreadIsPickedUpWhenTheAppIsOpenedAgain() {
+        val id = runBlocking { repo.enqueueReceipt(byteArrayOf(1, 2, 3)) }
+        rule.waitUntil(10_000) { shown("Чеков в очереди: 1") }
+        assertTrue(!work.queued(id))
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.waitUntil(10_000) { shown("Чеков в очереди: 1") && work.queued(id) }
+    }
+
     @Test fun failedRecognitionKeepsThePhotoInTheQueue() {
         // A busy service is tried three times before the app gives up.
         repeat(3) { server.enqueue(MockResponse().setResponseCode(500)) }

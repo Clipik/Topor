@@ -12,6 +12,7 @@ import app.topor.core.domain.SubItem
 import app.topor.core.domain.normalize
 import app.topor.core.domain.parseAmount
 import app.topor.core.domain.totalMismatch
+import app.topor.data.ReceiptNotices
 import app.topor.data.ReceiptWorker
 import app.topor.data.repo
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +82,7 @@ class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
     fun open(id: Long) {
         if (receiptId == id) return
         receiptId = id
+        ReceiptNotices.clear(getApplication(), id)
         recognize()
     }
 
